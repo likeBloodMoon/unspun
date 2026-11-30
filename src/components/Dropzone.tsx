@@ -22,6 +22,7 @@ import type { VaultMetadata } from '../storage/vault';
 import { EDITORIAL_EASE, MaskedLine, ProceduralVinyl } from './StoryPlayer/MotionPrimitives';
 import { GenerativeAlbumCover } from './StoryPlayer/GraphicMotifs';
 import {
+  getEnvSpotifyClientId,
   getSavedSpotifyClientId,
   getSpotifyRedirectUri,
 } from '../adapters/spotifyPkce';
@@ -113,8 +114,10 @@ export function Dropzone({
     setTab(next);
   };
 
-  // Spotify PKCE state
+  // Spotify PKCE state (supports 1-click mode when VITE_SPOTIFY_CLIENT_ID is set)
+  const envClientId = getEnvSpotifyClientId();
   const [spotifyClientId, setSpotifyClientId] = useState(() => getSavedSpotifyClientId());
+  const [showCustomSpotify, setShowCustomSpotify] = useState(!envClientId);
   const [copiedUri, setCopiedUri] = useState(false);
   const redirectUri = getSpotifyRedirectUri();
 
@@ -157,7 +160,7 @@ export function Dropzone({
                 Unspun
               </div>
               <div className="font-mono-tabular text-[10px] font-bold tracking-[0.18em] uppercase text-white/55 mt-0.5">
-                v0.4 · UNIVERSAL MUSIC ESCAPE
+                v0.5 · INTERACTIVE STORIES + BLEND
               </div>
             </div>
           </div>
@@ -537,46 +540,67 @@ export function Dropzone({
                       Pulls your live <strong className="text-[#111116]">Top Artists, Top Tracks, real cover art &amp; recent 50 plays</strong> across 4 weeks, 6 months, and ~1 year directly in your browser.
                     </p>
 
-                    <div>
-                      <label className="block font-mono-tabular font-bold text-[10px] uppercase tracking-wider text-[#111116]/65 mb-1">
-                        Spotify Developer Client ID
-                      </label>
-                      <input
-                        type="text"
-                        value={spotifyClientId}
-                        onChange={(e) => setSpotifyClientId(e.target.value)}
-                        placeholder="Paste 32-character Client ID…"
-                        className="w-full rounded-xl bg-white border border-[#111116]/20 px-3.5 py-2.5 font-mono-tabular text-xs text-[#111116] placeholder:text-[#111116]/35 focus:outline-none focus:border-[#111116]"
-                      />
-                    </div>
-
-                    <div className="rounded-xl bg-white/80 border border-[#111116]/12 p-3 space-y-1.5">
-                      <div className="flex items-center justify-between text-[10px] font-mono-tabular font-bold uppercase text-[#111116]/65">
-                        <span>Redirect URI for Spotify Dashboard</span>
+                    {envClientId && !showCustomSpotify ? (
+                      <div className="space-y-2.5 pt-1">
+                        <button
+                          type="submit"
+                          className="w-full rounded-full bg-[#1ED760] hover:bg-[#2ee570] active:scale-[0.98] text-[#07140B] py-3.5 px-4 font-bold text-base flex items-center justify-center gap-2 transition shadow-md cursor-pointer"
+                        >
+                          <Zap className="w-4 h-4 fill-[#07140B]" />
+                          Connect with Spotify
+                        </button>
                         <button
                           type="button"
-                          onClick={copyRedirect}
-                          className="inline-flex items-center gap-1 text-[#111116] hover:text-[#1ED760] cursor-pointer"
+                          onClick={() => setShowCustomSpotify(true)}
+                          className="w-full text-center font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-[#111116]/55 hover:text-[#111116] cursor-pointer"
                         >
-                          {copiedUri ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                          {copiedUri ? 'Copied!' : 'Copy'}
+                          Use custom Client ID / Self-host settings
                         </button>
                       </div>
-                      <code className="block font-mono-tabular text-[11px] font-bold bg-[#111116] text-[#1ED760] rounded-lg px-2.5 py-1.5 break-all">
-                        {redirectUri}
-                      </code>
-                      <p className="text-[10px] text-[#111116]/65 leading-snug">
-                        Remove any <code className="font-bold">localhost</code> URIs in your Spotify Dashboard, add the <code className="font-bold">127.0.0.1</code> URI above, and hit Save.
-                      </p>
-                    </div>
+                    ) : (
+                      <>
+                        <div>
+                          <label className="block font-mono-tabular font-bold text-[10px] uppercase tracking-wider text-[#111116]/65 mb-1">
+                            Spotify Developer Client ID
+                          </label>
+                          <input
+                            type="text"
+                            value={spotifyClientId}
+                            onChange={(e) => setSpotifyClientId(e.target.value)}
+                            placeholder="Paste 32-character Client ID…"
+                            className="w-full rounded-xl bg-white border border-[#111116]/20 px-3.5 py-2.5 font-mono-tabular text-xs text-[#111116] placeholder:text-[#111116]/35 focus:outline-none focus:border-[#111116]"
+                          />
+                        </div>
 
-                    <button
-                      type="submit"
-                      className="w-full rounded-full bg-[#1ED760] hover:bg-[#2ee570] active:scale-[0.98] text-[#07140B] py-3 px-4 font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition shadow-md cursor-pointer"
-                    >
-                      <Zap className="w-4 h-4 fill-[#07140B]" />
-                      Connect Spotify Now
-                    </button>
+                        <div className="rounded-xl bg-white/80 border border-[#111116]/12 p-3 space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px] font-mono-tabular font-bold uppercase text-[#111116]/65">
+                            <span>Redirect URI for Spotify Dashboard</span>
+                            <button
+                              type="button"
+                              onClick={copyRedirect}
+                              className="inline-flex items-center gap-1 text-[#111116] hover:text-[#1ED760] cursor-pointer"
+                            >
+                              {copiedUri ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                              {copiedUri ? 'Copied!' : 'Copy'}
+                            </button>
+                          </div>
+                          <code className="block font-mono-tabular text-[11px] font-bold bg-[#111116] text-[#1ED760] rounded-lg px-2.5 py-1.5 break-all">
+                            {redirectUri}
+                          </code>
+                          <p className="text-[10px] text-[#111116]/65 leading-snug">
+                            Remove any <code className="font-bold">localhost</code> URIs in your Spotify Dashboard, add the URI above, and hit Save.
+                          </p>
+                        </div>
+
+                        <button
+                          type="submit"
+                          className="w-full rounded-full bg-[#1ED760] hover:bg-[#2ee570] active:scale-[0.98] text-[#07140B] py-3 px-4 font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition shadow-md cursor-pointer"
+                        >
+                          <Zap className="w-4 h-4 fill-[#07140B]" />
+                          Connect Spotify Now
+                        </button>
+                      </>
+                    )}
                   </motion.form>
                 ) : (
                   /* TAB 3: LISTENBRAINZ & LAST.FM 1-CLICK USERNAME SYNC */

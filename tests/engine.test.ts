@@ -12,6 +12,13 @@ import {
 } from '../src/engine/explorer';
 import { dedupePlayEvents } from '../src/engine/dedupe';
 import { computeEraComparison } from '../src/engine/eraCompare';
+import { computeArtistSprint } from '../src/engine/sprint';
+import {
+  buildBlendProfile,
+  computeTasteBlend,
+  decodeBlendProfile,
+  encodeBlendProfile,
+} from '../src/engine/blend';
 import { generateRandomDemoDataset } from '../src/engine/sampleData';
 
 describe('Spotify adapters & negative cases', () => {
@@ -301,5 +308,29 @@ describe('Timezone rollovers, streaks, and randomized demo engine', () => {
     expect(era.turnoverPercent).toBeGreaterThanOrEqual(0);
     expect(era.turnoverPercent).toBeLessThanOrEqual(100);
     expect(era.eraB.topArtists.length).toBeGreaterThan(0);
+  });
+
+  it('computes Top Artist Sprint frames and zero-server Unspun Blend codes', () => {
+    const d1 = generateRandomDemoDataset(111);
+    const d2 = generateRandomDemoDataset(222);
+
+    const sprint = computeArtistSprint(d1.events, { year: 2026 });
+    expect(sprint.frames.length).toBeGreaterThanOrEqual(6);
+    expect(sprint.frames[0].rankings.length).toBeGreaterThan(0);
+
+    const s1 = computeRecapStats(d1.events, { year: 2026 });
+    const s2 = computeRecapStats(d2.events, { year: 2026 });
+    const p1 = buildBlendProfile(s1, d1.events, 'Kristóf');
+    const p2 = buildBlendProfile(s2, d2.events, 'Alex');
+
+    const code = encodeBlendProfile(p1);
+    expect(code.startsWith('UNSPUN1:')).toBe(true);
+    const decoded = decodeBlendProfile(`https://unspun-ecru.vercel.app/#blend=${encodeURIComponent(code)}`);
+    expect(decoded.name).toBe('Kristóf');
+    expect(decoded.artists.length).toBeGreaterThan(0);
+
+    const blend = computeTasteBlend(decoded, p2);
+    expect(blend.compatibilityPercent).toBeGreaterThanOrEqual(12);
+    expect(blend.compatibilityPercent).toBeLessThanOrEqual(99);
   });
 });

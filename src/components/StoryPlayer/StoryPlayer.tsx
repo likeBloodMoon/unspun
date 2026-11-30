@@ -13,10 +13,11 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { ExportThemeId, PlayEvent, RecapStats, SpotifyTimeRange } from '../../types';
+import type { CustomDateRange, ExportThemeId, PlayEvent, RecapStats, SpotifyTimeRange } from '../../types';
 import { EXPORT_THEMES } from '../ExportCard/themes';
 import { EDITORIAL_EASE } from './MotionPrimitives';
 import {
+  SlideArtistSprint,
   SlideChronotype,
   SlideDiscovery,
   SlideEraComparison,
@@ -37,14 +38,12 @@ import { normalizeKey } from '../../engine/normalize';
 
 const SLIDE_DURATION_MS = 7800;
 
-// Bright slides use dark HUD bars on top for razor-sharp contrast
-const LIGHT_TOP_SLIDES = new Set([0, 2, 6]);
-
 interface StoryPlayerProps {
   stats: RecapStats;
   allEvents: PlayEvent[];
   yearsAvailable: number[];
   selectedYear: number | 'all';
+  customRange?: CustomDateRange | null;
   onSelectYear: (year: number | 'all') => void;
   spotifyTimeRange?: SpotifyTimeRange;
   onSelectSpotifyRange?: (range: SpotifyTimeRange) => void;
@@ -64,6 +63,7 @@ export function StoryPlayer({
   allEvents,
   yearsAvailable,
   selectedYear,
+  customRange = null,
   onSelectYear,
   spotifyTimeRange,
   onSelectSpotifyRange,
@@ -77,10 +77,39 @@ export function StoryPlayer({
   onShuffleDemo,
   onOpenExplorer,
 }: StoryPlayerProps) {
+  const hasSprintSlide = !stats.isLiveSpotifySnapshot && stats.activeDays >= 45;
   const hasEraSlide = yearsAvailable.length >= 2 && !stats.isLiveSpotifySnapshot;
-  const totalSlides = hasEraSlide ? 9 : 8;
+
+  // Dynamic ordered slide sequence
+  const slideTypes: (
+    | 'scale'
+    | 'artists'
+    | 'sprint'
+    | 'tracks'
+    | 'streak'
+    | 'clock'
+    | 'skip'
+    | 'discovery'
+    | 'era'
+    | 'poster'
+  )[] = [
+    'scale',
+    'artists',
+    ...(hasSprintSlide ? (['sprint'] as const) : []),
+    'tracks',
+    'streak',
+    'clock',
+    'skip',
+    'discovery',
+    ...(hasEraSlide ? (['era'] as const) : []),
+    'poster',
+  ];
+
+  const totalSlides = slideTypes.length;
   const studioSlideIndex = totalSlides - 1;
   const [slide, setSlide] = useState(0);
+  const currentSlideType = slideTypes[slide] ?? 'scale';
+  const [quizHolding, setQuizHolding] = useState(false);
   const [direction, setDirection] = useState(1);
   const [paused, setPaused] = useState(false);
   const [holding, setHolding] = useState(false);
@@ -199,37 +228,41 @@ export function StoryPlayer({
   const unlockAndPlayMusic = useCallback(() => {
     setSoundEnabled(true);
     setAutoplayBlocked(false);
-    if (nowPlaying && playerRef.current) {
-      playerRef.current.setMuted(false);
-      playerRef.current.setPaused(false);
-      void playerRef.current.playUrl(nowPlaying.previewUrl).then((ok) => {
+    const player = playerRef.current;
+    if (!player) return;
+    // Synchronously unlock persistent Audio element for iOS Safari & Android Chrome
+    player.unlockFromGesture();
+    if (nowPlaying) {
+      player.setMuted(false);
+      player.setPaused(false);
+      void player.playUrl(nowPlaying.previewUrl).then((ok) => {
         setMusicPlaying(ok);
         setAutoplayBlocked(!ok);
       });
     }
   }, [nowPlaying]);
 
-  const isAutoAdvancing = !paused && !holding && slide < studioSlideIndex;
+  const isAutoAdvancing = !paused && !holding && !quizHolding && slide < studioSlideIndex;
   const isStudioSlide = slide === studioSlideIndex;
-  const isLightTop = LIGHT_TOP_SLIDES.has(slide);
+  const isLightTop =
+    currentSlideType === 'scale' || currentSlideType === 'tracks' || currentSlideType === 'discovery';
 
   // Sync outer ambient WebGL shader halo to each slide's cohesive color world
   useEffect(() => {
-    const ambientPalettes: [string, string, string, string][] = [
-      ['#081408', '#c8ff00', '#00b86b', '#1a3a1a'], // 1. Electric Volt
-      ['#120816', '#e11d74', '#6d1b5c', '#ff6b9d'], // 2. Velvet Berry
-      ['#18120e', '#f5f1e8', '#e63928', '#33241c'], // 3. Archival Cream
-      ['#16070a', '#ff4d1a', '#b81d38', '#ffd166'], // 4. Solar Ember
-      ['#050614', '#5eead4', '#4f46e5', '#a78bfa'], // 5. Midnight Cosmos
-      ['#120810', '#ff2a6d', '#1ed760', '#181020'], // 6. Split Battle
-      ['#0c0a1d', '#d2ff28', '#3b1d8e', '#1a103d'], // 7. Duotone Split
-      ...(hasEraSlide
-        ? ([['#0b1128', '#38bdf8', '#3b0764', '#d2ff28']] as [string, string, string, string][])
-        : []),
-      EXPORT_THEMES[exportTheme].shaderPalette,      // Final Poster Studio
-    ];
-    onPaletteChange(ambientPalettes[slide] ?? stats.seedPalette);
-  }, [slide, stats.seedPalette, exportTheme, hasEraSlide, onPaletteChange]);
+    const paletteMap: Record<typeof currentSlideType, [string, string, string, string]> = {
+      scale: ['#081408', '#c8ff00', '#00b86b', '#1a3a1a'],
+      artists: ['#120816', '#e11d74', '#6d1b5c', '#ff6b9d'],
+      sprint: ['#0a1628', '#d2ff28', '#38bdf8', '#1e293b'],
+      tracks: ['#18120e', '#f5f1e8', '#e63928', '#33241c'],
+      streak: ['#16070a', '#ff4d1a', '#b81d38', '#ffd166'],
+      clock: ['#050614', '#5eead4', '#4f46e5', '#a78bfa'],
+      skip: ['#120810', '#ff2a6d', '#1ed760', '#181020'],
+      discovery: ['#0c0a1d', '#d2ff28', '#3b1d8e', '#1a103d'],
+      era: ['#0b1128', '#38bdf8', '#3b0764', '#d2ff28'],
+      poster: EXPORT_THEMES[exportTheme].shaderPalette,
+    };
+    onPaletteChange(paletteMap[currentSlideType] ?? stats.seedPalette);
+  }, [currentSlideType, stats.seedPalette, exportTheme, onPaletteChange]);
 
   const goToSlide = useCallback(
     (next: number) => {
@@ -302,8 +335,9 @@ export function StoryPlayer({
 
   // Press-and-hold pause + swipe + edge taps inside the Story Stage
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (autoplayBlocked && soundEnabled) {
-      unlockAndPlayMusic();
+    if (soundEnabled) {
+      playerRef.current?.unlockFromGesture();
+      if (autoplayBlocked) unlockAndPlayMusic();
     }
     if ((e.target as HTMLElement).closest('button, select, a')) return;
     pointerStartX.current = e.clientX;
@@ -656,21 +690,36 @@ export function StoryPlayer({
             transition={{ duration: reducedMotion ? 0.14 : 0.34, ease: EDITORIAL_EASE }}
             className="h-full w-full"
           >
-            {slide === 0 && <SlideScale stats={stats} reducedMotion={reducedMotion} />}
-            {slide === 1 && <SlideTopArtists stats={stats} reducedMotion={reducedMotion} />}
-            {slide === 2 && <SlideTopTracks stats={stats} reducedMotion={reducedMotion} />}
-            {slide === 3 && <SlideObsessionStreak stats={stats} reducedMotion={reducedMotion} />}
-            {slide === 4 && <SlideChronotype stats={stats} reducedMotion={reducedMotion} />}
-            {slide === 5 && <SlideSkipLoyalty stats={stats} reducedMotion={reducedMotion} />}
-            {slide === 6 && <SlideDiscovery stats={stats} reducedMotion={reducedMotion} />}
-            {hasEraSlide && slide === 7 && (
+            {currentSlideType === 'scale' && <SlideScale stats={stats} reducedMotion={reducedMotion} />}
+            {currentSlideType === 'artists' && (
+              <SlideTopArtists
+                stats={stats}
+                reducedMotion={reducedMotion}
+                onInteractiveHoldChange={setQuizHolding}
+              />
+            )}
+            {currentSlideType === 'sprint' && (
+              <SlideArtistSprint
+                allEvents={allEvents}
+                selectedYear={selectedYear}
+                customRange={customRange}
+                coverArtByKey={stats.coverArtByKey}
+                reducedMotion={reducedMotion}
+              />
+            )}
+            {currentSlideType === 'tracks' && <SlideTopTracks stats={stats} reducedMotion={reducedMotion} />}
+            {currentSlideType === 'streak' && <SlideObsessionStreak stats={stats} reducedMotion={reducedMotion} />}
+            {currentSlideType === 'clock' && <SlideChronotype stats={stats} reducedMotion={reducedMotion} />}
+            {currentSlideType === 'skip' && <SlideSkipLoyalty stats={stats} reducedMotion={reducedMotion} />}
+            {currentSlideType === 'discovery' && <SlideDiscovery stats={stats} reducedMotion={reducedMotion} />}
+            {currentSlideType === 'era' && (
               <SlideEraComparison
                 allEvents={allEvents}
                 yearsAvailable={yearsAvailable}
                 reducedMotion={reducedMotion}
               />
             )}
-            {slide === studioSlideIndex && (
+            {currentSlideType === 'poster' && (
               <SlidePosterStudio
                 stats={stats}
                 reducedMotion={reducedMotion}
@@ -687,6 +736,34 @@ export function StoryPlayer({
 
         {/* Subtle tactile paper/film grain inside poster stage */}
         <div className="slide-grain" aria-hidden="true" />
+
+        {/* Mobile Floating Now Playing / Tap-for-Sound Pill (visible on phones!) */}
+        {!isStudioSlide && (
+          <div className="sm:hidden absolute bottom-3 inset-x-0 z-30 flex justify-center pointer-events-none px-4">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!soundEnabled || autoplayBlocked) unlockAndPlayMusic();
+                else setSoundEnabled(false);
+              }}
+              className={`pointer-events-auto inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 backdrop-blur-xl border text-xs font-bold shadow-lg max-w-[88%] ${
+                autoplayBlocked
+                  ? 'bg-[#1ED760] text-[#07140B] border-[#1ED760]'
+                  : 'bg-black/65 text-white border-white/15'
+              }`}
+            >
+              <Music2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {autoplayBlocked
+                  ? 'Tap to Play Music'
+                  : nowPlaying
+                  ? `${nowPlaying.track} · ${nowPlaying.artist}`
+                  : 'Loading soundtrack…'}
+              </span>
+            </button>
+          </div>
+        )}
       </motion.div>
 
       {/* Live Now Playing Music Pill + Controls Below Story Stage */}

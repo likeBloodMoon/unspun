@@ -59,6 +59,11 @@ export default function App() {
   // v0.2 Local Vault & Opt-In Cover Art state
   const [savedVaultMeta, setSavedVaultMeta] = useState<VaultMetadata | null>(null);
   const [mergeNotice, setMergeNotice] = useState<string | null>(null);
+  const [incomingBlendCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const match = /blend=([^&\s]+)/i.exec(window.location.hash);
+    return match ? decodeURIComponent(match[1]) : null;
+  });
   const [optInCovers, setOptInCovers] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('unspun_optin_covers') === 'true';
@@ -505,6 +510,7 @@ export default function App() {
             onMergeFiles={handleMergeFiles}
             mergeNotice={mergeNotice}
             hasSavedVault={Boolean(savedVaultMeta)}
+            initialFriendBlendCode={incomingBlendCode}
           />
         ) : (
           <StoryPlayer
@@ -512,6 +518,7 @@ export default function App() {
             allEvents={summary.events}
             yearsAvailable={summary.yearsAvailable}
             selectedYear={selectedYear}
+            customRange={customRange}
             onSelectYear={(yr) => {
               setCustomRange(null);
               setSelectedYear(yr);

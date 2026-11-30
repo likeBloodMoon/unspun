@@ -4,18 +4,22 @@ import {
   ArrowRight,
   Check,
   Compass,
+  Crown,
   Download,
   Flame,
   Heart,
   Layers,
   Repeat,
+  RotateCcw,
   Shuffle,
   SkipForward,
   Sparkles,
+  Trophy,
 } from 'lucide-react';
-import type { ExportFormatId, ExportThemeId, PlayEvent, RecapStats } from '../../types';
+import type { CustomDateRange, ExportFormatId, ExportThemeId, PlayEvent, RecapStats } from '../../types';
 import { computeEraComparison } from '../../engine/eraCompare';
-import { formatShortDate, normalizeKey } from '../../engine/normalize';
+import { computeArtistSprint } from '../../engine/sprint';
+import { formatShortDate, hashString, normalizeKey } from '../../engine/normalize';
 import { EDITORIAL_EASE, MaskedLine, OdometerNumber } from './MotionPrimitives';
 import { AmbientRings, GenerativeAlbumCover, KineticMarquee } from './GraphicMotifs';
 import { THEME_LIST } from '../ExportCard/themes';
@@ -137,11 +141,50 @@ export function SlideScale({ stats, reducedMotion }: SlideCommonProps) {
 }
 
 /* ============================================================================
- * SLIDE 2: TOP 5 ARTISTS — Editorial Velvet Rose/Obsidian + Real Artist Photos
+ * SLIDE 2: TOP 5 ARTISTS — Interactive "Guess Your #1" Mini-Game + Leaderboard
  * ========================================================================== */
-export function SlideTopArtists({ stats, reducedMotion }: SlideCommonProps) {
+interface SlideTopArtistsProps extends SlideCommonProps {
+  onInteractiveHoldChange?: (holding: boolean) => void;
+}
+
+export function SlideTopArtists({
+  stats,
+  reducedMotion,
+  onInteractiveHoldChange,
+}: SlideTopArtistsProps) {
   const top = stats.topArtists[0];
   const maxHours = Math.max(...stats.topArtists.map((a) => a.hours), 1);
+
+  const canQuiz = stats.topArtists.length >= 3;
+  const [guessedArtist, setGuessedArtist] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState(!canQuiz);
+
+  // Deterministically shuffle 3 contenders (#1, #2, #3) so #1 isn't always first!
+  const contenders = useMemo(() => {
+    const trio = stats.topArtists.slice(0, 3);
+    if (trio.length < 3) return trio;
+    const h = hashString(`${stats.scopeLabel}::${trio[0].artist}`);
+    const orders = [
+      [1, 0, 2],
+      [2, 1, 0],
+      [0, 2, 1],
+      [1, 2, 0],
+    ];
+    const pick = orders[h % orders.length];
+    return pick.map((i) => trio[i]);
+  }, [stats.topArtists, stats.scopeLabel]);
+
+  useEffect(() => {
+    onInteractiveHoldChange?.(!revealed);
+    return () => onInteractiveHoldChange?.(false);
+  }, [revealed, onInteractiveHoldChange]);
+
+  const handleGuess = (artistName: string) => {
+    setGuessedArtist(artistName);
+    setRevealed(true);
+  };
+
+  const isCorrect = Boolean(guessedArtist && top && guessedArtist === top.artist);
 
   return (
     <div
@@ -167,128 +210,190 @@ export function SlideTopArtists({ stats, reducedMotion }: SlideCommonProps) {
         <span className="font-mono-tabular text-[11px] font-bold uppercase tracking-[0.2em] text-white/75">
           02 / TOP ARTISTS
         </span>
-        {top && (
+        {revealed && top ? (
           <span className="rounded-full bg-white/14 backdrop-blur-md px-3 py-1 font-mono-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-white">
             {stats.isLiveSpotifySnapshot ? stats.scopeLabel : `${top.sharePercent}% OF YOUR YEAR`}
           </span>
+        ) : (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setRevealed(true);
+            }}
+            className="rounded-full bg-white/12 hover:bg-white/20 px-3 py-1 font-mono-tabular text-[10px] font-bold uppercase tracking-[0.14em] text-white/85 cursor-pointer"
+          >
+            Skip Quiz →
+          </button>
         )}
       </div>
 
-      {/* #1 Artist Editorial Hero Spotlight */}
-      {top && (
-        <motion.div
-          initial={reducedMotion ? false : { opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1, duration: 0.65, ease: EDITORIAL_EASE }}
-          className="relative z-10 px-6 pt-3 pb-2 flex items-center gap-4"
+      {!revealed ? (
+        /* INTERACTIVE "GUESS YOUR #1" MINI-GAME */
+        <div
+          className="relative z-10 px-6 my-auto space-y-5"
+          onClick={(e) => e.stopPropagation()}
         >
-          <div className="relative shrink-0">
-            <div
-              className="absolute -inset-2 rounded-3xl blur-xl opacity-50"
-              style={{ background: '#FF5C97' }}
-            />
-            <GenerativeAlbumCover
-              seed={top.artist}
-              imageUrl={stats.coverArtByKey?.[normalizeKey(top.artist)]}
-              size={104}
-              rounded="xl"
-              className="relative shadow-[0_18px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/25"
-            />
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <div className="font-mono-tabular text-[10px] font-bold uppercase tracking-[0.2em] text-[#FFD1E3]">
-              #1 ARTIST
-            </div>
-            <h2 className="font-bold tracking-[-0.03em] text-[30px] sm:text-[34px] leading-[1.08] text-white mt-0.5 break-words">
-              {top.artist}
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D2FF28] text-[#0B120C] px-3 py-1 font-mono-tabular text-[10px] font-bold uppercase tracking-[0.16em]">
+              <Trophy className="w-3.5 h-3.5" />
+              QUICK GUESS
+            </span>
+            <h2 className="font-bold tracking-[-0.035em] text-3xl sm:text-4xl leading-[1.08] text-white mt-3">
+              Who claimed your #1 spot in {stats.scopeLabel}?
             </h2>
-            <p className="font-mono-tabular text-xs text-white/75 mt-1.5">
-              {stats.isLiveSpotifySnapshot
-                ? `Top anthem · ${top.topTrack}`
-                : `${top.hours} hrs · ${top.playCount.toLocaleString('en-US')} streams`}
+            <p className="text-sm text-white/70 mt-1">
+              Tap your guess to unlock your Top 5 leaderboard.
             </p>
           </div>
-        </motion.div>
-      )}
 
-      {/* Full-Width Top 5 Leaderboard — ZERO Truncation, Real Photos on Every Row */}
-      <div className="relative z-10 px-5 pb-6 pt-3 flex-1 flex flex-col justify-end gap-2">
-        {stats.topArtists.map((artist, idx) => {
-          const fillPct = Math.max(16, Math.round((artist.hours / maxHours) * 100));
-          const isFirst = idx === 0;
-          return (
-            <motion.div
-              key={artist.artist}
-              initial={reducedMotion ? false : { opacity: 0, x: -24 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{
-                delay: 0.16 + idx * 0.075,
-                duration: 0.55,
-                ease: EDITORIAL_EASE,
-              }}
-              className={`relative overflow-hidden rounded-2xl px-3.5 py-2.5 flex items-center gap-3 ${
-                isFirst
-                  ? 'bg-white text-[#120B18] shadow-[0_12px_30px_rgba(0,0,0,0.35)]'
-                  : 'bg-white/[0.08] text-white backdrop-blur-md'
-              }`}
-            >
-              {/* Subtle proportional progress fill running cleanly behind full-width text */}
-              {!isFirst && (
-                <motion.div
-                  initial={reducedMotion ? { width: `${fillPct}%` } : { width: '0%' }}
-                  animate={{ width: `${fillPct}%` }}
-                  transition={{ delay: 0.28 + idx * 0.075, duration: 0.85, ease: EDITORIAL_EASE }}
-                  className="absolute inset-y-0 left-0 pointer-events-none"
-                  style={{
-                    background:
-                      'linear-gradient(90deg, rgba(255, 61, 139, 0.34) 0%, rgba(255, 61, 139, 0.08) 100%)',
-                  }}
-                />
-              )}
-
-              <span
-                className={`relative font-mono-tabular font-bold text-sm w-5 text-center shrink-0 ${
-                  isFirst ? 'text-[#E11D74]' : 'text-white/55'
-                }`}
+          <div className="space-y-2.5">
+            {contenders.map((c, idx) => (
+              <motion.button
+                key={c.artist}
+                type="button"
+                initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1 + idx * 0.08, duration: 0.45, ease: EDITORIAL_EASE }}
+                whileTap={reducedMotion ? undefined : { scale: 0.97 }}
+                onClick={() => handleGuess(c.artist)}
+                className="w-full rounded-2xl bg-white/12 hover:bg-white/22 ring-1 ring-white/20 backdrop-blur-md p-3.5 flex items-center gap-3.5 text-left transition cursor-pointer"
               >
-                {idx + 1}
-              </span>
-
-              <GenerativeAlbumCover
-                seed={artist.artist}
-                imageUrl={stats.coverArtByKey?.[normalizeKey(artist.artist)]}
-                size={40}
-                rounded="full"
-                className="relative ring-1 ring-white/20"
-              />
-
-              <div className="relative min-w-0 flex-1">
-                <div className="font-bold text-[15px] sm:text-base leading-snug truncate">
-                  {artist.artist}
-                </div>
-                {!stats.isLiveSpotifySnapshot && (
-                  <div
-                    className={`font-mono-tabular text-[10px] leading-tight mt-0.5 ${
-                      isFirst ? 'text-[#120B18]/60' : 'text-white/55'
-                    }`}
-                  >
-                    {artist.sharePercent}% share
-                  </div>
-                )}
+                <GenerativeAlbumCover
+                  seed={c.artist}
+                  imageUrl={stats.coverArtByKey?.[normalizeKey(c.artist)]}
+                  size={48}
+                  rounded="full"
+                  className="ring-1 ring-white/25"
+                />
+                <span className="font-bold text-lg text-white truncate flex-1">{c.artist}</span>
+                <span className="font-mono-tabular text-xs font-bold text-[#D2FF28]">Pick →</span>
+              </motion.button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* #1 Artist Editorial Hero Spotlight */}
+          {top && (
+            <motion.div
+              initial={reducedMotion ? false : { opacity: 0, scale: 0.94, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
+              className="relative z-10 px-6 pt-3 pb-2 flex items-center gap-4"
+            >
+              <div className="relative shrink-0">
+                <div
+                  className="absolute -inset-2 rounded-3xl blur-xl opacity-50"
+                  style={{ background: '#FF5C97' }}
+                />
+                <GenerativeAlbumCover
+                  seed={top.artist}
+                  imageUrl={stats.coverArtByKey?.[normalizeKey(top.artist)]}
+                  size={100}
+                  rounded="xl"
+                  className="relative shadow-[0_18px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/25"
+                />
               </div>
 
-              <div
-                className={`relative shrink-0 font-mono-tabular font-bold text-xs ${
-                  isFirst ? 'text-[#120B18]' : 'text-white/85'
-                }`}
-              >
-                {stats.isLiveSpotifySnapshot ? `#${idx + 1}` : `${artist.hours}h`}
+              <div className="min-w-0 flex-1">
+                <div className="font-mono-tabular text-[10px] font-bold uppercase tracking-[0.2em] text-[#D2FF28]">
+                  {guessedArtist
+                    ? isCorrect
+                      ? '★ NAILED IT · #1 ARTIST'
+                      : 'PLOT TWIST · #1 ARTIST'
+                    : '#1 ARTIST'}
+                </div>
+                <h2 className="font-bold tracking-[-0.03em] text-[28px] sm:text-[34px] leading-[1.08] text-white mt-0.5 break-words">
+                  {top.artist}
+                </h2>
+                <p className="font-mono-tabular text-xs text-white/75 mt-1.5">
+                  {stats.isLiveSpotifySnapshot
+                    ? `Top anthem · ${top.topTrack}`
+                    : `${top.hours} hrs · ${top.playCount.toLocaleString('en-US')} streams`}
+                </p>
               </div>
             </motion.div>
-          );
-        })}
-      </div>
+          )}
+
+          {/* Full-Width Top 5 Leaderboard */}
+          <div className="relative z-10 px-5 pb-6 pt-3 flex-1 flex flex-col justify-end gap-2">
+            {stats.topArtists.map((artist, idx) => {
+              const fillPct = Math.max(16, Math.round((artist.hours / maxHours) * 100));
+              const isFirst = idx === 0;
+              return (
+                <motion.div
+                  key={artist.artist}
+                  initial={reducedMotion ? false : { opacity: 0, x: -24 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{
+                    delay: 0.08 + idx * 0.07,
+                    duration: 0.5,
+                    ease: EDITORIAL_EASE,
+                  }}
+                  className={`relative overflow-hidden rounded-2xl px-3.5 py-2.5 flex items-center gap-3 ${
+                    isFirst
+                      ? 'bg-white text-[#120B18] shadow-[0_12px_30px_rgba(0,0,0,0.35)]'
+                      : 'bg-white/[0.08] text-white backdrop-blur-md'
+                  }`}
+                >
+                  {!isFirst && (
+                    <motion.div
+                      initial={reducedMotion ? { width: `${fillPct}%` } : { width: '0%' }}
+                      animate={{ width: `${fillPct}%` }}
+                      transition={{ delay: 0.2 + idx * 0.07, duration: 0.8, ease: EDITORIAL_EASE }}
+                      className="absolute inset-y-0 left-0 pointer-events-none"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, rgba(255, 61, 139, 0.34) 0%, rgba(255, 61, 139, 0.08) 100%)',
+                      }}
+                    />
+                  )}
+
+                  <span
+                    className={`relative font-mono-tabular font-bold text-sm w-5 text-center shrink-0 ${
+                      isFirst ? 'text-[#E11D74]' : 'text-white/55'
+                    }`}
+                  >
+                    {idx + 1}
+                  </span>
+
+                  <GenerativeAlbumCover
+                    seed={artist.artist}
+                    imageUrl={stats.coverArtByKey?.[normalizeKey(artist.artist)]}
+                    size={40}
+                    rounded="full"
+                    className="relative ring-1 ring-white/20"
+                  />
+
+                  <div className="relative min-w-0 flex-1">
+                    <div className="font-bold text-[15px] sm:text-base leading-snug truncate">
+                      {artist.artist}
+                    </div>
+                    {!stats.isLiveSpotifySnapshot && (
+                      <div
+                        className={`font-mono-tabular text-[10px] leading-tight mt-0.5 ${
+                          isFirst ? 'text-[#120B18]/60' : 'text-white/55'
+                        }`}
+                      >
+                        {artist.sharePercent}% share
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className={`relative shrink-0 font-mono-tabular font-bold text-xs ${
+                      isFirst ? 'text-[#120B18]' : 'text-white/85'
+                    }`}
+                  >
+                    {stats.isLiveSpotifySnapshot ? `#${idx + 1}` : `${artist.hours}h`}
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -982,6 +1087,161 @@ export function SlideDiscovery({ stats, reducedMotion }: SlideCommonProps) {
           </span>
         </div>
       </motion.div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * TOP ARTIST SPRINT — Animated Month-by-Month Bar-Chart Race
+ * ========================================================================== */
+interface SlideArtistSprintProps {
+  allEvents: PlayEvent[];
+  selectedYear: number | 'all';
+  customRange?: CustomDateRange | null;
+  coverArtByKey?: Record<string, string>;
+  reducedMotion: boolean;
+}
+
+const SPRINT_COLORS = ['#D2FF28', '#38BDF8', '#FF5C97', '#A78BFA', '#FBBF24', '#34D399'];
+
+export function SlideArtistSprint({
+  allEvents,
+  selectedYear,
+  customRange,
+  coverArtByKey,
+  reducedMotion,
+}: SlideArtistSprintProps) {
+  const sprint = useMemo(
+    () =>
+      computeArtistSprint(allEvents, {
+        year: selectedYear,
+        dateRange: customRange ?? undefined,
+      }),
+    [allEvents, selectedYear, customRange]
+  );
+
+  const [frameIdx, setFrameIdx] = useState(reducedMotion ? Math.max(0, sprint.frames.length - 1) : 0);
+
+  useEffect(() => {
+    if (reducedMotion || sprint.frames.length <= 1) {
+      setFrameIdx(Math.max(0, sprint.frames.length - 1));
+      return;
+    }
+    setFrameIdx(0);
+    const id = window.setInterval(() => {
+      setFrameIdx((prev) => {
+        if (prev >= sprint.frames.length - 1) {
+          window.clearInterval(id);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 620);
+    return () => window.clearInterval(id);
+  }, [sprint.frames.length, reducedMotion]);
+
+  const frame = sprint.frames[Math.min(frameIdx, Math.max(0, sprint.frames.length - 1))];
+  const colorFor = (artist: string) => {
+    const idx = sprint.contenders.indexOf(artist);
+    return SPRINT_COLORS[(idx >= 0 ? idx : 0) % SPRINT_COLORS.length];
+  };
+
+  return (
+    <div
+      className="relative h-full w-full overflow-hidden text-white flex flex-col justify-between px-5 sm:px-6 pt-14 pb-6"
+      style={{
+        background: 'linear-gradient(160deg, #0D1B2A 0%, #111827 50%, #090910 100%)',
+      }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono-tabular text-[11px] font-bold uppercase tracking-[0.2em] text-[#D2FF28]">
+          TOP ARTIST SPRINT
+        </span>
+        <button
+          type="button"
+          onClick={() => setFrameIdx(0)}
+          className="inline-flex items-center gap-1 rounded-full bg-white/10 hover:bg-white/18 px-3 py-1 font-mono-tabular text-[10px] font-bold text-white cursor-pointer"
+        >
+          <RotateCcw className="w-3 h-3" />
+          Replay Race
+        </button>
+      </div>
+
+      <div className="flex items-end justify-between gap-2 mt-2">
+        <div>
+          <h2 className="font-bold tracking-[-0.035em] text-2xl sm:text-3xl leading-tight">
+            The Race for #1
+          </h2>
+          <p className="font-mono-tabular text-[11px] text-white/55 mt-0.5">
+            {sprint.leadChanges > 0
+              ? `${sprint.leadChanges} lead change${sprint.leadChanges > 1 ? 's' : ''} across the year`
+              : 'Wire-to-wire dominance'}
+          </p>
+        </div>
+        {frame && (
+          <div className="font-bold tracking-[-0.04em] text-4xl text-[#D2FF28] leading-none">
+            {frame.label}
+          </div>
+        )}
+      </div>
+
+      {/* Live Reordering Racing Bars */}
+      <div className="my-auto space-y-2.5 py-2">
+        {frame?.rankings.slice(0, 5).map((row, rank) => {
+          const pct = Math.max(12, Math.round((row.hours / Math.max(sprint.maxHours, 0.1)) * 100));
+          const color = colorFor(row.artist);
+          return (
+            <motion.div
+              key={row.artist}
+              layout={!reducedMotion}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+              className="relative overflow-hidden rounded-2xl bg-white/[0.07] px-3 py-2.5 flex items-center gap-3"
+            >
+              <motion.div
+                animate={{ width: `${pct}%` }}
+                transition={{ duration: reducedMotion ? 0 : 0.45, ease: EDITORIAL_EASE }}
+                className="absolute inset-y-0 left-0 opacity-28 pointer-events-none"
+                style={{ backgroundColor: color }}
+              />
+              <span className="relative font-mono-tabular font-bold text-xs w-5 text-center shrink-0 text-white/75">
+                {rank === 0 ? <Crown className="w-4 h-4 text-[#D2FF28] mx-auto" /> : rank + 1}
+              </span>
+              <GenerativeAlbumCover
+                seed={row.artist}
+                imageUrl={coverArtByKey?.[normalizeKey(row.artist)]}
+                size={34}
+                rounded="full"
+                className="relative"
+              />
+              <div className="relative font-bold text-sm truncate flex-1">{row.artist}</div>
+              <div className="relative font-mono-tabular font-bold text-xs shrink-0" style={{ color }}>
+                {row.hours}h
+              </div>
+            </motion.div>
+          );
+        })}
+      </div>
+
+      {/* Interactive Month Scrubber Pills */}
+      <div className="flex items-center gap-1 overflow-x-auto pt-1">
+        {sprint.frames.map((f, idx) => (
+          <button
+            key={f.monthKey}
+            type="button"
+            onClick={() => setFrameIdx(idx)}
+            className={`flex-1 min-w-[26px] rounded-full py-1 font-mono-tabular text-[10px] font-bold transition cursor-pointer ${
+              idx === frameIdx
+                ? 'bg-[#D2FF28] text-[#0B120C]'
+                : idx < frameIdx
+                ? 'bg-white/15 text-white/80'
+                : 'bg-white/[0.05] text-white/40'
+            }`}
+          >
+            {f.label.slice(0, 1)}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

@@ -120,8 +120,7 @@ async function searchITunes(artist: string, track: string): Promise<ResolvedTrac
 }
 
 /**
- * Resolves a real 30-second audio preview URL quickly by racing Deezer JSONP + iTunes Search
- * (first valid preview wins — typically ~150–350ms with zero CORS issues!).
+ * Resolves a real 30-second audio preview URL quickly by racing Deezer JSONP + iTunes Search.
  */
 export async function resolveTrackPreview(
   artist: string,
@@ -149,7 +148,6 @@ export async function resolveTrackPreview(
 
   const promise = (async () => {
     try {
-      // Race Deezer JSONP and iTunes — resolve as soon as either returns a valid preview!
       const winner = await new Promise<ResolvedTrackPreview | null>((resolve) => {
         let pending = 2;
         let done = false;
@@ -177,7 +175,6 @@ export async function resolveTrackPreview(
         return winner;
       }
 
-      // Quick artist-only fallback on Deezer if exact track title didn't match
       const artistFallback = await searchDeezer(artist, '');
       previewCache.set(key, artistFallback);
       return artistFallback;
@@ -193,105 +190,130 @@ export async function resolveTrackPreview(
   return promise;
 }
 
+// Tiny silent WAV data URI used to synchronously unlock a persistent Audio element on iOS/Android tap
+const SILENT_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 /**
- * Dual-deck HTML5 Audio player with silky volume crossfades between slides.
+ * Persistent single-element HTML5 Audio player engineered specifically for iOS Safari & Android Chrome:
+ * Once unlocked synchronously inside any user tap, swapping `.src` across all slides works reliably
+ * without triggering mobile autoplay blocks, with smooth volume fade-ins.
  */
 export class WrappedMusicPlayer {
-  private activeAudio: HTMLAudioElement | null = null;
+  private audio: HTMLAudioElement;
   private activeUrl: string | null = null;
   private fadeTimer: number | null = null;
   private targetVolume = 0.2;
   private muted = false;
   private paused = false;
+  private unlocked = false;
+
+  constructor() {
+    this.audio = new Audio();
+    this.audio.loop = true;
+    this.audio.preload = 'auto';
+    this.audio.setAttribute('playsinline', 'true');
+    this.audio.volume = this.targetVolume;
+  }
+
+  /**
+   * Call synchronously inside a click/pointer handler to unlock audio on iOS Safari & Android.
+   */
+  public unlockFromGesture() {
+    if (this.unlocked) return;
+    this.unlocked = true;
+    if (!this.activeUrl) {
+      this.audio.src = SILENT_WAV;
+      this.audio.volume = 0.01;
+      void this.audio
+        .play()
+        .then(() => {
+          if (!this.activeUrl) this.audio.pause();
+        })
+        .catch(() => {
+          this.unlocked = false;
+        });
+    } else if (!this.paused && !this.muted) {
+      this.audio.muted = false;
+      void this.audio.play().catch(() => {
+        this.unlocked = false;
+      });
+    }
+  }
 
   public setVolume(normalized: number) {
     const clamped = Math.max(0, Math.min(1, normalized));
     this.targetVolume = Math.pow(clamped, 1.75);
-    if (this.activeAudio && this.fadeTimer === null) {
-      this.activeAudio.volume = this.targetVolume;
+    if (this.fadeTimer === null) {
+      this.audio.volume = this.targetVolume;
     }
   }
 
   public setMuted(muted: boolean) {
     this.muted = muted;
-    if (this.activeAudio) {
-      this.activeAudio.muted = muted;
-    }
+    this.audio.muted = muted;
   }
 
   public setPaused(paused: boolean) {
     this.paused = paused;
-    if (!this.activeAudio) return;
     if (paused) {
-      this.activeAudio.pause();
-    } else if (!this.muted) {
-      void this.activeAudio.play().catch(() => {});
+      this.audio.pause();
+    } else if (!this.muted && this.activeUrl) {
+      void this.audio.play().catch(() => {});
     }
   }
 
   public async playUrl(url: string): Promise<boolean> {
-    if (this.activeUrl === url && this.activeAudio) {
-      this.activeAudio.muted = this.muted;
-      if (!this.paused && this.activeAudio.paused) {
-        try {
-          await this.activeAudio.play();
-          return true;
-        } catch {
-          return false;
-        }
-      }
-      return !this.activeAudio.paused;
-    }
-
-    const outgoing = this.activeAudio;
-    const incoming = new Audio(url);
-    incoming.loop = true;
-    incoming.preload = 'auto';
-    incoming.volume = 0;
-    incoming.muted = this.muted;
-
-    this.activeAudio = incoming;
-    this.activeUrl = url;
-
     if (this.fadeTimer !== null) {
       window.clearInterval(this.fadeTimer);
       this.fadeTimer = null;
     }
 
+    if (this.activeUrl === url) {
+      this.audio.muted = this.muted;
+      if (!this.paused && this.audio.paused) {
+        try {
+          await this.audio.play();
+          this.unlocked = true;
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return !this.audio.paused;
+    }
+
+    this.activeUrl = url;
+    this.audio.src = url;
+    this.audio.currentTime = 0;
+    this.audio.muted = this.muted;
+    this.audio.volume = 0.02;
+
     let started = false;
     if (!this.paused) {
       try {
-        await incoming.play();
+        await this.audio.play();
         started = true;
+        this.unlocked = true;
       } catch {
         started = false;
       }
     }
 
-    const steps = 14;
-    let step = 0;
-    const outStartVol = outgoing ? outgoing.volume : 0;
-
-    this.fadeTimer = window.setInterval(() => {
-      step++;
-      const t = Math.min(1, step / steps);
-      if (this.activeAudio === incoming) {
-        incoming.volume = Math.min(1, t * this.targetVolume);
-      }
-      if (outgoing) {
-        outgoing.volume = Math.max(0, (1 - t) * outStartVol);
-      }
-      if (step >= steps) {
-        if (this.fadeTimer !== null) {
+    if (started) {
+      // Smooth 420ms fade-in (note: iOS ignores .volume changes and uses hardware buttons, which is fine!)
+      const steps = 14;
+      let step = 0;
+      this.fadeTimer = window.setInterval(() => {
+        step++;
+        const t = Math.min(1, step / steps);
+        this.audio.volume = Math.min(1, 0.02 + t * Math.max(0, this.targetVolume - 0.02));
+        if (step >= steps && this.fadeTimer !== null) {
           window.clearInterval(this.fadeTimer);
           this.fadeTimer = null;
         }
-        if (outgoing) {
-          outgoing.pause();
-          outgoing.src = '';
-        }
-      }
-    }, 30);
+      }, 30);
+    }
 
     return started;
   }
@@ -301,11 +323,9 @@ export class WrappedMusicPlayer {
       window.clearInterval(this.fadeTimer);
       this.fadeTimer = null;
     }
-    if (this.activeAudio) {
-      this.activeAudio.pause();
-      this.activeAudio.src = '';
-      this.activeAudio = null;
-    }
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.audio.load();
     this.activeUrl = null;
   }
 }

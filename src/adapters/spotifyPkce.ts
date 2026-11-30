@@ -15,9 +15,15 @@ export function getSpotifyRedirectUri(): string {
   return `${window.location.origin}/callback`;
 }
 
+export function getEnvSpotifyClientId(): string {
+  const val = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+    ?.VITE_SPOTIFY_CLIENT_ID;
+  return typeof val === 'string' ? val.trim() : '';
+}
+
 export function getSavedSpotifyClientId(): string {
-  if (typeof window === 'undefined') return '';
-  return localStorage.getItem(LS_CLIENT_ID) ?? '';
+  if (typeof window === 'undefined') return getEnvSpotifyClientId();
+  return localStorage.getItem(LS_CLIENT_ID) || getEnvSpotifyClientId();
 }
 
 export function saveSpotifyClientId(clientId: string): void {

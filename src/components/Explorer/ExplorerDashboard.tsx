@@ -8,6 +8,7 @@ import {
   Clock,
   Compass,
   FolderPlus,
+  HeartHandshake,
   Image as ImageIcon,
   Play,
   Search,
@@ -26,6 +27,7 @@ import { formatReadableDate, getLocalDateParts, normalizeKey } from '../../engin
 import { GenerativeAlbumCover } from '../StoryPlayer/GraphicMotifs';
 import { ListeningHeatmap } from './ListeningHeatmap';
 import { ArtistDeepDive } from './ArtistDeepDive';
+import { BlendPanel } from './BlendPanel';
 
 interface ExplorerDashboardProps {
   summary: IngestSummary;
@@ -43,9 +45,10 @@ interface ExplorerDashboardProps {
   onMergeFiles?: (files: FileList | File[]) => void;
   mergeNotice?: string | null;
   hasSavedVault: boolean;
+  initialFriendBlendCode?: string | null;
 }
 
-type ExplorerTab = 'overview' | 'history' | 'discoveries';
+type ExplorerTab = 'overview' | 'history' | 'discoveries' | 'blend';
 type SortField = 'date' | 'duration' | 'artist' | 'track';
 
 const PAGE_SIZE = 50;
@@ -66,9 +69,12 @@ export function ExplorerDashboard({
   onMergeFiles,
   mergeNotice,
   hasSavedVault,
+  initialFriendBlendCode = null,
 }: ExplorerDashboardProps) {
   const mergeInputRef = useRef<HTMLInputElement | null>(null);
-  const [activeTab, setActiveTab] = useState<ExplorerTab>('overview');
+  const [activeTab, setActiveTab] = useState<ExplorerTab>(
+    initialFriendBlendCode ? 'blend' : 'overview'
+  );
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [selectedArtist, setSelectedArtist] = useState<string | null>(null);
 
@@ -452,11 +458,12 @@ export function ExplorerDashboard({
         </section>
 
         {/* Explorer Section Switcher with Sliding Spring Pill */}
-        <div className="inline-flex gap-1 rounded-2xl bg-white/[0.06] p-1 ring-1 ring-white/10">
+        <div className="inline-flex flex-wrap gap-1 rounded-2xl bg-white/[0.06] p-1 ring-1 ring-white/10">
           {[
             { id: 'overview' as const, label: 'Overview & Heatmap', icon: Sparkles },
             { id: 'history' as const, label: `Play History (${filteredHistory.length.toLocaleString('en-US')})`, icon: Clock },
             { id: 'discoveries' as const, label: 'First Discoveries', icon: Compass },
+            { id: 'blend' as const, label: 'Friend Blend', icon: HeartHandshake },
           ].map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -738,6 +745,15 @@ export function ExplorerDashboard({
               ))}
             </div>
           </div>
+        )}
+        {/* TAB 4: ZERO-SERVER FRIEND BLEND */}
+        {activeTab === 'blend' && (
+          <BlendPanel
+            stats={stats}
+            allEvents={summary.events}
+            defaultName={summary.spotifySnapshot?.displayName ?? 'You'}
+            initialFriendCode={initialFriendBlendCode}
+          />
         )}
       </main>
 

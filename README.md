@@ -3,12 +3,18 @@
 **Local-first, privacy-first animated music recaps.** Turn your Spotify streaming history—or your ListenBrainz and Last.fm scrobbles—into a customizable 8-slide Wrapped experience with real music previews and print-sharp shareable posters. Zero backend, zero data uploads.
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![Version](https://img.shields.io/badge/version-0.4.0-d2ff28.svg)
+![Version](https://img.shields.io/badge/version-0.5.0-d2ff28.svg)
 ![Stack](https://img.shields.io/badge/React_19_+_Vite_+_TypeScript-111116.svg)
 
 ---
 
-## Features (`v0.4`)
+## Features (`v0.5`)
+
+- **"Guess Your #1" Interactive Reveal:** Tap your pick from 3 shuffled contenders before unveiling your #1 Artist leaderboard.
+- **Top Artist Sprint:** Animated month-by-month racing bar chart showing which artist held the `#1` crown from Jan → Dec with live spring overtaking and interactive month scrubbing.
+- **Zero-Server Friend Blend (`UNSPUN1:`):** Generate a compact share code or `#blend=` link (Top 20 artists + chronotype only, zero raw history) to compare taste compatibility %, shared obsessions, and chronotype sync with friends.
+- **1-Click `VITE_SPOTIFY_CLIENT_ID` Mode:** Set `VITE_SPOTIFY_CLIENT_ID` in Vercel/Cloudflare Pages environment variables to enable a clean single-button **Connect with Spotify** flow.
+- **Mobile-First Soundtrack Player:** Persistent single-element HTML5 Audio engine engineered for iOS Safari & Android Chrome with synchronous gesture unlock and a floating mobile Now Playing pill.
 
 - **Universal Music Escape & Stitching:**
   - Client-side file import adapters for **Spotify** (Extended & 1-Year ZIP/JSON), **Apple Music** Play Activity CSV, **Last.fm** CSV exports, **ListenBrainz** JSON/JSONL dumps, and **YouTube Music** Google Takeout JSON.
