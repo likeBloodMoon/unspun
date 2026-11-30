@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
+  Compass,
   Music2,
   Pause,
   Play,
@@ -54,6 +55,7 @@ interface StoryPlayerProps {
   isDemo?: boolean;
   demoPersonaName?: string;
   onShuffleDemo?: () => void;
+  onOpenExplorer?: () => void;
 }
 
 export function StoryPlayer({
@@ -71,6 +73,7 @@ export function StoryPlayer({
   isDemo,
   demoPersonaName,
   onShuffleDemo,
+  onOpenExplorer,
 }: StoryPlayerProps) {
   const [slide, setSlide] = useState(0);
   const [direction, setDirection] = useState(1);
@@ -398,6 +401,17 @@ export function StoryPlayer({
               {demoPersonaName ?? 'Random Demo'} · Shuffle
             </button>
           )}
+          {onOpenExplorer && (
+            <button
+              type="button"
+              onClick={onOpenExplorer}
+              title="Open Explorer Dashboard (Heatmap, History & Artist Deep-Dive)"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/18 bg-black/55 hover:bg-white/15 px-3.5 py-1.5 font-mono-tabular text-xs font-bold text-white backdrop-blur-xl transition cursor-pointer"
+            >
+              <Compass className="w-3.5 h-3.5 text-[#D2FF28]" />
+              Explore
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2 pointer-events-auto">
@@ -635,6 +649,7 @@ export function StoryPlayer({
                 soundEnabled={soundEnabled}
                 isDemo={isDemo}
                 onShuffleDemo={onShuffleDemo}
+                onOpenExplorer={onOpenExplorer}
               />
             )}
           </motion.div>

@@ -3,12 +3,21 @@
 **Local-first, privacy-first animated music recaps.** Turn your Spotify streaming history—or your ListenBrainz and Last.fm scrobbles—into a customizable 8-slide Wrapped experience with real music previews and print-sharp shareable posters. Zero backend, zero data uploads.
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![Version](https://img.shields.io/badge/version-0.1.0-d2ff28.svg)
+![Version](https://img.shields.io/badge/version-0.2.0-d2ff28.svg)
 ![Stack](https://img.shields.io/badge/React_19_+_Vite_+_TypeScript-111116.svg)
 
 ---
 
-## Features (`v0.1`)
+## Features (`v0.2`)
+
+- **Local IndexedDB Vault:** Uploaded archives and live syncs persist locally in IndexedDB for instant reloads—paired with a visible 1-click **Wipe All Local Data** button on both the landing page and Explorer dashboard.
+- **Time Travel Controls:** Switch instantaneously between any single year, **All-Time**, seasonal presets (e.g., *Summer 2026*, *Last 90 Days*), or custom From/To date ranges across both the Story Player and Explorer.
+- **Post-Story Explorer Dashboard:**
+  - Interactive GitHub-style **Daily Listening Heatmap** (hover for daily totals & top artist; click any day to filter Play History).
+  - **Searchable & Sortable Play History Table** paginated smoothly for large archives.
+  - **Artist Deep-Dive Panel** (first heard date, first track, longest consecutive streak, 12-month sparkline, and top 10 tracks).
+  - **First-Discovery Timeline** tracing when your favorite artists first entered your rotation.
+- **Opt-In Keyless Cover Art:** Off by default. When toggled on in the Explorer, fetches artwork strictly for the visible Top 10 items via a rate-limited queue cached in IndexedDB.
 
 - **3 Ways to Load Your Music:**
   - **Spotify ZIP Drop (100% Offline):** Drag and drop your Spotify **Extended Streaming History** (`Streaming_History_Audio_*.json`) or **1-Year Account Data** (`StreamingHistory_music_*.json`) `.zip`/`.json` files. Decompressed and parsed off the main thread via `fflate` inside a dedicated **Web Worker**.

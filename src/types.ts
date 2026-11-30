@@ -20,6 +20,17 @@ export interface PlayEvent {
   uri?: string;        // Canonical track identifier when available
 }
 
+export interface CustomDateRange {
+  start: string; // YYYY-MM-DD
+  end: string;   // YYYY-MM-DD
+  label?: string;
+}
+
+export type TimeScope =
+  | { kind: 'year'; year: number }
+  | { kind: 'all' }
+  | { kind: 'range'; range: CustomDateRange };
+
 export type SpotifyTimeRange = 'short_term' | 'medium_term' | 'long_term';
 
 export interface SpotifySnapshotBundle {

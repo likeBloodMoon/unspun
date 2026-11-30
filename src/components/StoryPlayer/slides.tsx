@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Check,
+  Compass,
   Download,
   Flame,
   Heart,
@@ -992,6 +993,7 @@ interface SlidePosterStudioProps extends SlideCommonProps {
   soundEnabled: boolean;
   isDemo?: boolean;
   onShuffleDemo?: () => void;
+  onOpenExplorer?: () => void;
 }
 
 export function SlidePosterStudio({
@@ -1002,6 +1004,7 @@ export function SlidePosterStudio({
   soundEnabled,
   isDemo,
   onShuffleDemo,
+  onOpenExplorer,
 }: SlidePosterStudioProps) {
   const [format, setFormat] = useState<ExportFormatId>('story-9x16');
   const [previewUrl, setPreviewUrl] = useState<string>('');
@@ -1046,19 +1049,31 @@ export function SlidePosterStudio({
           </h2>
         </div>
 
-        {isDemo && onShuffleDemo && (
-          <button
-            type="button"
-            onClick={() => {
-              playClickPop(soundEnabled);
-              onShuffleDemo();
-            }}
-            className="inline-flex items-center gap-2 rounded-full bg-white/10 hover:bg-white/18 ring-1 ring-white/15 px-4 py-1.5 font-mono-tabular text-xs font-bold text-[#D2FF28] transition cursor-pointer"
-          >
-            <Shuffle className="w-3.5 h-3.5" />
-            Shuffle Random Data
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {onOpenExplorer && (
+            <button
+              type="button"
+              onClick={onOpenExplorer}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/18 ring-1 ring-white/15 px-3.5 py-1.5 font-mono-tabular text-xs font-bold text-white transition cursor-pointer"
+            >
+              <Compass className="w-3.5 h-3.5 text-[#D2FF28]" />
+              Open Explorer
+            </button>
+          )}
+          {isDemo && onShuffleDemo && (
+            <button
+              type="button"
+              onClick={() => {
+                playClickPop(soundEnabled);
+                onShuffleDemo();
+              }}
+              className="inline-flex items-center gap-2 rounded-full bg-white/10 hover:bg-white/18 ring-1 ring-white/15 px-4 py-1.5 font-mono-tabular text-xs font-bold text-[#D2FF28] transition cursor-pointer"
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              Shuffle Random Data
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Live Canvas Poster + Control Studio */}

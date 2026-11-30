@@ -5,6 +5,11 @@ import { parseSpotifyAccount } from '../src/adapters/spotifyAccount';
 import { fetchListenBrainzHistory } from '../src/adapters/liveSync';
 import { ingestBuffers } from '../src/workers/ingest.worker';
 import { computeRecapStats } from '../src/engine/stats';
+import {
+  buildArtistDeepDive,
+  buildDailyHeatmap,
+  buildFirstDiscoveriesTimeline,
+} from '../src/engine/explorer';
 import { generateRandomDemoDataset } from '../src/engine/sampleData';
 
 describe('Spotify adapters & negative cases', () => {
@@ -192,5 +197,34 @@ describe('Timezone rollovers, streaks, and randomized demo engine', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('supports custom date ranges, daily heatmap, artist deep-dive, and discovery timeline', () => {
+    const demo = generateRandomDemoDataset(4242);
+
+    // Custom seasonal range: Summer 2026
+    const summer = computeRecapStats(demo.events, {
+      year: 'all',
+      dateRange: { start: '2026-06-01', end: '2026-08-31', label: 'Summer 2026' },
+    });
+    expect(summer.scopeLabel).toBe('Summer 2026');
+    expect(summer.totalPlays).toBeGreaterThan(0);
+
+    // Daily heatmap
+    const heatmap = buildDailyHeatmap(demo.events, { year: 2026 });
+    expect(heatmap.targetYear).toBe(2026);
+    expect(heatmap.days.size).toBeGreaterThan(100);
+
+    // Artist deep-dive
+    const topArtist = summer.topArtists[0].artist;
+    const dive = buildArtistDeepDive(demo.events, topArtist, { year: 2026 });
+    expect(dive.artist).toBe(topArtist);
+    expect(dive.playCount).toBeGreaterThan(0);
+    expect(dive.topTracks.length).toBeGreaterThan(0);
+
+    // First discoveries timeline ordered chronologically
+    const timeline = buildFirstDiscoveriesTimeline(demo.events);
+    expect(timeline.length).toBeGreaterThan(5);
+    expect(timeline[0].firstDateKey <= timeline[timeline.length - 1].firstDateKey).toBe(true);
   });
 });

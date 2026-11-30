@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ShaderBackdrop } from './components/ShaderBackdrop/ShaderBackdrop';
 import { Dropzone } from './components/Dropzone';
 import { StoryPlayer } from './components/StoryPlayer/StoryPlayer';
+import { ExplorerDashboard } from './components/Explorer/ExplorerDashboard';
 import { generateRandomDemoDataset } from './engine/sampleData';
 import { computeRecapStats } from './engine/stats';
 import {
@@ -11,13 +12,28 @@ import {
   startSpotifyPkceLogin,
 } from './adapters/spotifyPkce';
 import { fetchLastFmHistory, fetchListenBrainzHistory } from './adapters/liveSync';
-import type { IngestSummary, IngestWorkerMessage, SpotifyTimeRange } from './types';
+import {
+  getCachedCoverArtMap,
+  loadLibraryFromVault,
+  saveLibraryToVault,
+  wipeAllLocalData,
+  type VaultMetadata,
+} from './storage/vault';
+import { fetchOptInCoverArt } from './utils/coverArtQueue';
+import type { CustomDateRange, IngestSummary, IngestWorkerMessage, SpotifyTimeRange } from './types';
 
 const LANDING_PALETTE: [string, string, string, string] = [
   '#130624',
   '#ff2e93',
   '#4f46e5',
   '#00e88f',
+];
+
+const EXPLORER_PALETTE: [string, string, string, string] = [
+  '#090910',
+  '#d2ff28',
+  '#2e1065',
+  '#0f172a',
 ];
 
 const SPOTIFY_RANGE_LABELS: Record<SpotifyTimeRange, string> = {
@@ -28,7 +44,9 @@ const SPOTIFY_RANGE_LABELS: Record<SpotifyTimeRange, string> = {
 
 export default function App() {
   const [summary, setSummary] = useState<IngestSummary | null>(null);
+  const [viewMode, setViewMode] = useState<'story' | 'explorer'>('story');
   const [selectedYear, setSelectedYear] = useState<number | 'all'>(2026);
+  const [customRange, setCustomRange] = useState<CustomDateRange | null>(null);
   const [spotifyRange, setSpotifyRange] = useState<SpotifyTimeRange>('medium_term');
   const [palette, setPalette] = useState<[string, string, string, string]>(LANDING_PALETTE);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -36,6 +54,15 @@ export default function App() {
   const [progressStage, setProgressStage] = useState('');
   const [progressPercent, setProgressPercent] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // v0.2 Local Vault & Opt-In Cover Art state
+  const [savedVaultMeta, setSavedVaultMeta] = useState<VaultMetadata | null>(null);
+  const [optInCovers, setOptInCovers] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem('unspun_optin_covers') === 'true';
+  });
+  const [optInCoverMap, setOptInCoverMap] = useState<Record<string, string>>({});
+
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -51,11 +78,44 @@ export default function App() {
     return () => mq.removeEventListener('change', handler);
   }, []);
 
+  // Load saved IndexedDB vault metadata + cached cover art on startup
+  useEffect(() => {
+    let cancelled = false;
+    void loadLibraryFromVault().then((rec) => {
+      if (!cancelled && rec) setSavedVaultMeta(rec.meta);
+    });
+    void getCachedCoverArtMap().then((cached) => {
+      if (!cancelled && Object.keys(cached).length > 0) {
+        setOptInCoverMap(cached);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     return () => {
       workerRef.current?.terminate();
       abortRef.current?.abort();
     };
+  }, []);
+
+  const persistAndOpen = useCallback((nextSummary: IngestSummary, mode: 'story' | 'explorer' = 'story') => {
+    setSummary(nextSummary);
+    setViewMode(mode);
+    setCustomRange(null);
+    if (nextSummary.isLiveSpotifySnapshot) {
+      setSpotifyRange('medium_term');
+      setSelectedYear('all');
+    } else {
+      setSelectedYear(nextSummary.yearsAvailable[0] ?? 'all');
+    }
+    if (!nextSummary.isDemo) {
+      void saveLibraryToVault(nextSummary).then((meta) => {
+        if (meta) setSavedVaultMeta(meta);
+      });
+    }
   }, []);
 
   // Automatically detect Spotify OAuth PKCE redirect callback (`?code=...`)
@@ -73,7 +133,6 @@ export default function App() {
 
     if (!code) return;
 
-    // Clean callback path & query string immediately so refresh doesn't replay the one-time code
     window.history.replaceState({}, document.title, '/');
 
     let cancelled = false;
@@ -93,9 +152,7 @@ export default function App() {
       .then((liveSummary) => {
         if (cancelled) return;
         setIsProcessing(false);
-        setSummary(liveSummary);
-        setSpotifyRange('medium_term');
-        setSelectedYear('all');
+        persistAndOpen(liveSummary, 'story');
       })
       .catch((err) => {
         if (cancelled) return;
@@ -106,10 +163,15 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [persistAndOpen]);
 
   const stats = useMemo(() => {
     if (!summary) return null;
+
+    const mergedCovers = {
+      ...(optInCovers ? optInCoverMap : {}),
+      ...(summary.coverArtByKey ?? {}),
+    };
 
     if (summary.isLiveSpotifySnapshot && summary.spotifySnapshot) {
       const rangeEvents = summary.spotifySnapshot.ranges[spotifyRange];
@@ -117,188 +179,253 @@ export default function App() {
       return {
         ...computed,
         scopeLabel: SPOTIFY_RANGE_LABELS[spotifyRange],
-        coverArtByKey: summary.coverArtByKey,
+        coverArtByKey: mergedCovers,
         previewUrlByKey: summary.previewUrlByKey,
         isLiveSpotifySnapshot: true,
       };
     }
 
-    const computed = computeRecapStats(summary.events, { year: selectedYear });
+    const computed = computeRecapStats(summary.events, {
+      year: selectedYear,
+      dateRange: customRange ?? undefined,
+    });
     return {
       ...computed,
-      coverArtByKey: summary.coverArtByKey,
+      coverArtByKey: mergedCovers,
       previewUrlByKey: summary.previewUrlByKey,
       isLiveSpotifySnapshot: false,
     };
-  }, [summary, selectedYear, spotifyRange]);
+  }, [summary, selectedYear, customRange, spotifyRange, optInCovers, optInCoverMap]);
+
+  // Opt-in keyless cover art lookup strictly for Top 5 Artists + Top 5 Tracks when toggled ON
+  useEffect(() => {
+    if (!optInCovers || !stats || stats.isLiveSpotifySnapshot) return;
+    const controller = new AbortController();
+    const targets = [
+      ...stats.topArtists.map((a) => ({ artist: a.artist })),
+      ...stats.topTracks.map((t) => ({ artist: t.artist, track: t.track })),
+    ];
+    void fetchOptInCoverArt(
+      targets,
+      optInCoverMap,
+      (key, url) => {
+        setOptInCoverMap((prev) => (prev[key] === url ? prev : { ...prev, [key]: url }));
+      },
+      controller.signal
+    );
+    return () => controller.abort();
+  }, [optInCovers, stats?.scopeLabel, stats?.totalMinutes, stats?.isLiveSpotifySnapshot]);
+
+  const handleToggleOptInCovers = useCallback(() => {
+    setOptInCovers((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('unspun_optin_covers', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const handlePlayDemo = useCallback(() => {
     setErrorMessage(null);
     const demo = generateRandomDemoDataset();
-    setSummary(demo);
-    setSelectedYear(demo.yearsAvailable[0] ?? 'all');
-  }, []);
+    persistAndOpen(demo, 'story');
+  }, [persistAndOpen]);
 
   const handleShuffleDemo = useCallback(() => {
     const demo = generateRandomDemoDataset();
     setSummary(demo);
+    setCustomRange(null);
     setSelectedYear((prev) =>
       prev === 'all' ? 'all' : demo.yearsAvailable.includes(prev) ? prev : demo.yearsAvailable[0] ?? 'all'
     );
   }, []);
 
-  const handleConnectSpotify = useCallback(async (clientId: string) => {
-    setErrorMessage(null);
-    const cachedToken = getCachedSpotifyToken();
-    if (cachedToken) {
-      setIsProcessing(true);
-      setProgressStage('Refreshing your Spotify Live snapshot…');
-      setProgressPercent(25);
+  const handleResumeVault = useCallback(async (mode: 'story' | 'explorer') => {
+    const rec = await loadLibraryFromVault();
+    if (!rec) {
+      setSavedVaultMeta(null);
+      return;
+    }
+    setSummary(rec.summary);
+    setViewMode(mode);
+    setCustomRange(null);
+    setSelectedYear(rec.summary.yearsAvailable[0] ?? 'all');
+    if (mode === 'explorer') setPalette(EXPLORER_PALETTE);
+  }, []);
+
+  const handleWipeVault = useCallback(async () => {
+    await wipeAllLocalData();
+    setSavedVaultMeta(null);
+    setOptInCoverMap({});
+    setOptInCovers(false);
+    setSummary(null);
+    setCustomRange(null);
+    setPalette(LANDING_PALETTE);
+  }, []);
+
+  const handleConnectSpotify = useCallback(
+    async (clientId: string) => {
+      setErrorMessage(null);
+      const cachedToken = getCachedSpotifyToken();
+      if (cachedToken) {
+        setIsProcessing(true);
+        setProgressStage('Refreshing your Spotify Live snapshot…');
+        setProgressPercent(25);
+        try {
+          const liveSummary = await fetchSpotifyLiveSnapshot(cachedToken, (stage, pct) => {
+            setProgressStage(stage);
+            setProgressPercent(pct);
+          });
+          setIsProcessing(false);
+          persistAndOpen(liveSummary, 'story');
+          return;
+        } catch {
+          setIsProcessing(false);
+        }
+      }
+
       try {
-        const liveSummary = await fetchSpotifyLiveSnapshot(cachedToken, (stage, pct) => {
-          setProgressStage(stage);
-          setProgressPercent(pct);
+        await startSpotifyPkceLogin(clientId);
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : 'Unable to start Spotify PKCE login.');
+      }
+    },
+    [persistAndOpen]
+  );
+
+  const handleSyncListenBrainz = useCallback(
+    async (username: string) => {
+      setErrorMessage(null);
+      setIsProcessing(true);
+      setCanCancelSync(true);
+      setProgressStage(`Connecting to ListenBrainz (@${username.trim()})…`);
+      setProgressPercent(8);
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      try {
+        const result = await fetchListenBrainzHistory(username, {
+          maxListens: 2500,
+          signal: controller.signal,
+          onProgress: (stage, pct) => {
+            setProgressStage(stage);
+            setProgressPercent(pct);
+          },
         });
         setIsProcessing(false);
-        setSummary(liveSummary);
-        setSpotifyRange('medium_term');
-        setSelectedYear('all');
-        return;
-      } catch {
+        setCanCancelSync(false);
+        persistAndOpen(result, 'story');
+      } catch (err) {
         setIsProcessing(false);
+        setCanCancelSync(false);
+        setErrorMessage(err instanceof Error ? err.message : 'ListenBrainz sync failed.');
       }
-    }
+    },
+    [persistAndOpen]
+  );
 
-    try {
-      await startSpotifyPkceLogin(clientId);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to start Spotify PKCE login.');
-    }
-  }, []);
+  const handleSyncLastFm = useCallback(
+    async (username: string, apiKey: string) => {
+      setErrorMessage(null);
+      setIsProcessing(true);
+      setCanCancelSync(true);
+      setProgressStage(`Connecting to Last.fm (@${username.trim()})…`);
+      setProgressPercent(8);
 
-  const handleSyncListenBrainz = useCallback(async (username: string) => {
-    setErrorMessage(null);
-    setIsProcessing(true);
-    setCanCancelSync(true);
-    setProgressStage(`Connecting to ListenBrainz (@${username.trim()})…`);
-    setProgressPercent(8);
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    try {
-      const result = await fetchListenBrainzHistory(username, {
-        maxListens: 2500,
-        signal: controller.signal,
-        onProgress: (stage, pct) => {
-          setProgressStage(stage);
-          setProgressPercent(pct);
-        },
-      });
-      setIsProcessing(false);
-      setCanCancelSync(false);
-      setSummary(result);
-      setSelectedYear(result.yearsAvailable[0] ?? 'all');
-    } catch (err) {
-      setIsProcessing(false);
-      setCanCancelSync(false);
-      setErrorMessage(err instanceof Error ? err.message : 'ListenBrainz sync failed.');
-    }
-  }, []);
-
-  const handleSyncLastFm = useCallback(async (username: string, apiKey: string) => {
-    setErrorMessage(null);
-    setIsProcessing(true);
-    setCanCancelSync(true);
-    setProgressStage(`Connecting to Last.fm (@${username.trim()})…`);
-    setProgressPercent(8);
-
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    try {
-      const result = await fetchLastFmHistory(username, apiKey, {
-        maxListens: 2400,
-        signal: controller.signal,
-        onProgress: (stage, pct) => {
-          setProgressStage(stage);
-          setProgressPercent(pct);
-        },
-      });
-      setIsProcessing(false);
-      setCanCancelSync(false);
-      setSummary(result);
-      setSelectedYear(result.yearsAvailable[0] ?? 'all');
-    } catch (err) {
-      setIsProcessing(false);
-      setCanCancelSync(false);
-      setErrorMessage(err instanceof Error ? err.message : 'Last.fm sync failed.');
-    }
-  }, []);
+      try {
+        const result = await fetchLastFmHistory(username, apiKey, {
+          maxListens: 2400,
+          signal: controller.signal,
+          onProgress: (stage, pct) => {
+            setProgressStage(stage);
+            setProgressPercent(pct);
+          },
+        });
+        setIsProcessing(false);
+        setCanCancelSync(false);
+        persistAndOpen(result, 'story');
+      } catch (err) {
+        setIsProcessing(false);
+        setCanCancelSync(false);
+        setErrorMessage(err instanceof Error ? err.message : 'Last.fm sync failed.');
+      }
+    },
+    [persistAndOpen]
+  );
 
   const handleCancelSync = useCallback(() => {
     abortRef.current?.abort();
   }, []);
 
-  const handleFilesSelected = useCallback(async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList);
-    if (files.length === 0) return;
+  const handleFilesSelected = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
 
-    setErrorMessage(null);
-    setIsProcessing(true);
-    setCanCancelSync(false);
-    setProgressStage('Reading local files…');
-    setProgressPercent(8);
+      setErrorMessage(null);
+      setIsProcessing(true);
+      setCanCancelSync(false);
+      setProgressStage('Reading local files…');
+      setProgressPercent(8);
 
-    try {
-      const rawFiles = await Promise.all(
-        files.map(async (f) => ({
-          name: f.name,
-          buffer: await f.arrayBuffer(),
-        }))
-      );
+      try {
+        const rawFiles = await Promise.all(
+          files.map(async (f) => ({
+            name: f.name,
+            buffer: await f.arrayBuffer(),
+          }))
+        );
 
-      workerRef.current?.terminate();
-      const worker = new Worker(new URL('./workers/ingest.worker.ts', import.meta.url), {
-        type: 'module',
-      });
-      workerRef.current = worker;
+        workerRef.current?.terminate();
+        const worker = new Worker(new URL('./workers/ingest.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+        workerRef.current = worker;
 
-      worker.onmessage = (event: MessageEvent<IngestWorkerMessage>) => {
-        const msg = event.data;
-        if (msg.type === 'progress') {
-          setProgressStage(msg.stage);
-          setProgressPercent(msg.percent);
-        } else if (msg.type === 'result') {
+        worker.onmessage = (event: MessageEvent<IngestWorkerMessage>) => {
+          const msg = event.data;
+          if (msg.type === 'progress') {
+            setProgressStage(msg.stage);
+            setProgressPercent(msg.percent);
+          } else if (msg.type === 'result') {
+            setIsProcessing(false);
+            persistAndOpen(msg.summary, 'story');
+            worker.terminate();
+          } else if (msg.type === 'error') {
+            setIsProcessing(false);
+            setErrorMessage(msg.message);
+            worker.terminate();
+          }
+        };
+
+        worker.onerror = () => {
           setIsProcessing(false);
-          setSummary(msg.summary);
-          setSelectedYear(msg.summary.yearsAvailable[0] ?? 'all');
+          setErrorMessage('Worker failed while unpacking the archive. Please try a different file.');
           worker.terminate();
-        } else if (msg.type === 'error') {
-          setIsProcessing(false);
-          setErrorMessage(msg.message);
-          worker.terminate();
-        }
-      };
+        };
 
-      worker.onerror = () => {
+        const transferables = rawFiles.map((r) => r.buffer);
+        worker.postMessage({ files: rawFiles }, transferables);
+      } catch (err) {
         setIsProcessing(false);
-        setErrorMessage('Worker failed while unpacking the archive. Please try a different file.');
-        worker.terminate();
-      };
-
-      const transferables = rawFiles.map((r) => r.buffer);
-      worker.postMessage({ files: rawFiles }, transferables);
-    } catch (err) {
-      setIsProcessing(false);
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to read selected files.');
-    }
-  }, []);
+        setErrorMessage(err instanceof Error ? err.message : 'Unable to read selected files.');
+      }
+    },
+    [persistAndOpen]
+  );
 
   const handleExit = useCallback(() => {
     setSummary(null);
+    setCustomRange(null);
     setPalette(LANDING_PALETTE);
   }, []);
 
@@ -307,22 +434,47 @@ export default function App() {
       <ShaderBackdrop palette={palette} reducedMotion={reducedMotion} intensity={1.38} />
 
       {summary && stats ? (
-        <StoryPlayer
-          stats={stats}
-          yearsAvailable={summary.yearsAvailable}
-          selectedYear={selectedYear}
-          onSelectYear={setSelectedYear}
-          spotifyTimeRange={summary.isLiveSpotifySnapshot ? spotifyRange : undefined}
-          onSelectSpotifyRange={summary.isLiveSpotifySnapshot ? setSpotifyRange : undefined}
-          liveSourceLabel={summary.liveSourceLabel}
-          onExit={handleExit}
-          onPaletteChange={setPalette}
-          reducedMotion={reducedMotion}
-          onToggleReducedMotion={() => setReducedMotion((r) => !r)}
-          isDemo={summary.isDemo}
-          demoPersonaName={summary.demoPersonaName}
-          onShuffleDemo={handleShuffleDemo}
-        />
+        viewMode === 'explorer' ? (
+          <ExplorerDashboard
+            summary={summary}
+            stats={stats}
+            yearsAvailable={summary.yearsAvailable}
+            selectedYear={selectedYear}
+            customRange={customRange}
+            onSelectYear={setSelectedYear}
+            onSelectCustomRange={setCustomRange}
+            optInCovers={optInCovers}
+            onToggleOptInCovers={handleToggleOptInCovers}
+            onPlayStory={() => setViewMode('story')}
+            onExit={handleExit}
+            onWipeVault={handleWipeVault}
+            hasSavedVault={Boolean(savedVaultMeta)}
+          />
+        ) : (
+          <StoryPlayer
+            stats={stats}
+            yearsAvailable={summary.yearsAvailable}
+            selectedYear={selectedYear}
+            onSelectYear={(yr) => {
+              setCustomRange(null);
+              setSelectedYear(yr);
+            }}
+            spotifyTimeRange={summary.isLiveSpotifySnapshot ? spotifyRange : undefined}
+            onSelectSpotifyRange={summary.isLiveSpotifySnapshot ? setSpotifyRange : undefined}
+            liveSourceLabel={summary.liveSourceLabel}
+            onExit={handleExit}
+            onPaletteChange={setPalette}
+            reducedMotion={reducedMotion}
+            onToggleReducedMotion={() => setReducedMotion((r) => !r)}
+            isDemo={summary.isDemo}
+            demoPersonaName={summary.demoPersonaName}
+            onShuffleDemo={handleShuffleDemo}
+            onOpenExplorer={() => {
+              setViewMode('explorer');
+              setPalette(EXPLORER_PALETTE);
+            }}
+          />
+        )
       ) : (
         <Dropzone
           onFilesSelected={handleFilesSelected}
@@ -331,6 +483,9 @@ export default function App() {
           onSyncListenBrainz={handleSyncListenBrainz}
           onSyncLastFm={handleSyncLastFm}
           onCancelSync={handleCancelSync}
+          savedVault={savedVaultMeta}
+          onResumeVault={handleResumeVault}
+          onWipeVault={handleWipeVault}
           isProcessing={isProcessing}
           canCancelSync={canCancelSync}
           progressStage={progressStage}

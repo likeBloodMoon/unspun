@@ -21,6 +21,7 @@ import {
 
 export interface StatsOptions {
   year: number | 'all';
+  dateRange?: { start: string; end: string; label?: string };
   minPlayMs?: number; // Default 30_000 ms for rankings
   timeZone?: string;  // Optional IANA timezone override
 }
@@ -40,7 +41,7 @@ export function computeRecapStats(
   options: StatsOptions
 ): RecapStats {
   const minPlayMs = options.minPlayMs ?? DEFAULT_MIN_PLAY_MS;
-  const { year, timeZone } = options;
+  const { year, dateRange, timeZone } = options;
 
   // Annotate events with local date parts once
   const scopedAll: { ev: PlayEvent; dateKey: string; hour: number; evYear: number }[] = [];
@@ -66,12 +67,18 @@ export function computeRecapStats(
         artistFirstDate.set(aKey, parts.dateKey);
       }
 
-      if (year !== 'all' && parts.year < year) {
+      if (dateRange) {
+        if (parts.dateKey < dateRange.start) priorArtists.add(aKey);
+      } else if (year !== 'all' && parts.year < year) {
         priorArtists.add(aKey);
       }
     }
 
-    if (year === 'all' || parts.year === year) {
+    const inScope = dateRange
+      ? parts.dateKey >= dateRange.start && parts.dateKey <= dateRange.end
+      : year === 'all' || parts.year === year;
+
+    if (inScope) {
       scopedAll.push({
         ev,
         dateKey: parts.dateKey,
@@ -413,9 +420,15 @@ export function computeRecapStats(
     }
   }
 
+  const scopeLabel = dateRange
+    ? dateRange.label || `${formatShortDate(dateRange.start)} – ${formatShortDate(dateRange.end)}`
+    : year === 'all'
+    ? 'All-Time'
+    : String(year);
+
   return {
-    scopeLabel: year === 'all' ? 'All-Time' : String(year),
-    year,
+    scopeLabel,
+    year: dateRange ? 'all' : year,
     totalMs,
     totalMinutes: Math.round(totalMs / 60_000),
     totalHours: Number((totalMs / 3_600_000).toFixed(1)),

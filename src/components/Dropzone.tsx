@@ -5,16 +5,20 @@ import {
   CalendarPlus,
   Check,
   ChevronDown,
+  Compass,
   Copy,
+  Database,
   FileArchive,
   Play,
   Radio,
   ShieldCheck,
   Shuffle,
   Sparkles,
+  Trash2,
   Upload,
   Zap,
 } from 'lucide-react';
+import type { VaultMetadata } from '../storage/vault';
 import { EDITORIAL_EASE, MaskedLine, ProceduralVinyl } from './StoryPlayer/MotionPrimitives';
 import { GenerativeAlbumCover } from './StoryPlayer/GraphicMotifs';
 import {
@@ -32,6 +36,9 @@ interface DropzoneProps {
   onSyncListenBrainz: (username: string) => void;
   onSyncLastFm: (username: string, apiKey: string) => void;
   onCancelSync?: () => void;
+  savedVault?: VaultMetadata | null;
+  onResumeVault?: (mode: 'story' | 'explorer') => void;
+  onWipeVault?: () => void;
   isProcessing: boolean;
   canCancelSync?: boolean;
   progressStage: string;
@@ -84,6 +91,9 @@ export function Dropzone({
   onSyncListenBrainz,
   onSyncLastFm,
   onCancelSync,
+  savedVault,
+  onResumeVault,
+  onWipeVault,
   isProcessing,
   canCancelSync = false,
   progressStage,
@@ -147,7 +157,7 @@ export function Dropzone({
                 Unspun
               </div>
               <div className="font-mono-tabular text-[10px] font-bold tracking-[0.18em] uppercase text-white/55 mt-0.5">
-                v0.1 · LOCAL-FIRST RECAPS
+                v0.2 · LOCAL VAULT + EXPLORER
               </div>
             </div>
           </div>
@@ -223,6 +233,60 @@ export function Dropzone({
                 Connect Spotify
               </button>
             </motion.div>
+
+            {/* Saved Local IndexedDB Vault Resume Banner */}
+            {savedVault && onResumeVault && (
+              <motion.div
+                initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="rounded-2xl bg-white/[0.08] ring-1 ring-white/15 backdrop-blur-xl p-4 flex flex-wrap items-center justify-between gap-3 max-w-xl"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#D2FF28]/15 text-[#D2FF28] flex items-center justify-center shrink-0">
+                    <Database className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-mono-tabular text-[10px] font-bold uppercase tracking-[0.16em] text-[#D2FF28]">
+                      SAVED IN LOCAL VAULT
+                    </div>
+                    <div className="font-bold text-sm text-white truncate">
+                      {savedVault.label}{' '}
+                      <span className="font-normal text-white/60">
+                        · {savedVault.eventCount.toLocaleString('en-US')} plays
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onResumeVault('story')}
+                    className="rounded-full bg-white text-[#111116] hover:bg-[#D2FF28] px-3 py-1.5 font-bold text-xs transition cursor-pointer"
+                  >
+                    Open Story
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onResumeVault('explorer')}
+                    className="inline-flex items-center gap-1 rounded-full bg-white/12 hover:bg-white/20 text-white px-3 py-1.5 font-bold text-xs transition cursor-pointer"
+                  >
+                    <Compass className="w-3.5 h-3.5 text-[#D2FF28]" />
+                    Explorer
+                  </button>
+                  {onWipeVault && (
+                    <button
+                      type="button"
+                      onClick={onWipeVault}
+                      title="Wipe All Local Data"
+                      className="p-1.5 rounded-full bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            )}
           </div>
 
           {/* Right: Sleek Archival Cream Connect Card (Zero Cartoon Borders!) */}
