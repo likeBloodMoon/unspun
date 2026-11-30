@@ -160,7 +160,7 @@ export function Dropzone({
                 Unspun
               </div>
               <div className="font-mono-tabular text-[10px] font-bold tracking-[0.18em] uppercase text-white/55 mt-0.5">
-                v0.5 · INTERACTIVE STORIES + BLEND
+                v0.6 · VISUAL DELIGHT + AURA
               </div>
             </div>
           </div>

@@ -19,9 +19,12 @@ import {
 import type { CustomDateRange, ExportFormatId, ExportThemeId, PlayEvent, RecapStats } from '../../types';
 import { computeEraComparison } from '../../engine/eraCompare';
 import { computeArtistSprint } from '../../engine/sprint';
+import { computeFourSeasons } from '../../engine/seasons';
 import { formatShortDate, hashString, normalizeKey } from '../../engine/normalize';
 import { EDITORIAL_EASE, MaskedLine, OdometerNumber } from './MotionPrimitives';
 import { AmbientRings, GenerativeAlbumCover, KineticMarquee } from './GraphicMotifs';
+import { BeatPulseHalo, ConfettiBurst, Tilt3DCard } from './DelightPrimitives';
+import type { AdaptivePalette } from '../../utils/colorExtract';
 import { THEME_LIST } from '../ExportCard/themes';
 import { downloadPosterPng, renderPosterToDataUrl } from '../ExportCard/renderPoster';
 import { playClickPop } from '../../utils/sound';
@@ -29,12 +32,26 @@ import { playClickPop } from '../../utils/sound';
 export interface SlideCommonProps {
   stats: RecapStats;
   reducedMotion: boolean;
+  musicPlaying?: boolean;
+  adaptivePalette?: AdaptivePalette | null;
 }
 
 /* ============================================================================
- * SLIDE 1: THE SCALE — Electric Spotify Volt + Deep Emerald Editorial Poster
+ * SLIDE 1: THE SCALE — Cinematic 2-Beat Reveal (Suspense -> Drop)
  * ========================================================================== */
 export function SlideScale({ stats, reducedMotion }: SlideCommonProps) {
+  const [beat, setBeat] = useState<1 | 2>(reducedMotion ? 2 : 1);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      setBeat(2);
+      return;
+    }
+    setBeat(1);
+    const t = window.setTimeout(() => setBeat(2), 1150);
+    return () => clearTimeout(t);
+  }, [stats.scopeLabel, stats.totalMinutes, reducedMotion]);
+
   return (
     <div
       className="relative h-full w-full overflow-hidden text-[#0B120C] flex flex-col justify-between"
@@ -54,6 +71,17 @@ export function SlideScale({ stats, reducedMotion }: SlideCommonProps) {
         style={{ background: '#00B86B' }}
       />
 
+      {/* Expanding shockwave ring on Beat 2 drop */}
+      {beat === 2 && !reducedMotion && (
+        <motion.div
+          aria-hidden="true"
+          initial={{ scale: 0.2, opacity: 0.55 }}
+          animate={{ scale: 2.6, opacity: 0 }}
+          transition={{ duration: 0.95, ease: EDITORIAL_EASE }}
+          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 rounded-full border-2 border-[#0B120C]"
+        />
+      )}
+
       {/* Top Editorial Meta */}
       <div className="relative z-10 px-6 pt-14 flex items-center justify-between">
         <span className="font-mono-tabular text-[11px] font-bold uppercase tracking-[0.2em] text-[#0B120C]/65">
@@ -64,57 +92,82 @@ export function SlideScale({ stats, reducedMotion }: SlideCommonProps) {
         </span>
       </div>
 
-      {/* Main Typographic Statement */}
+      {/* Main Typographic Statement — 2-Beat Choreography */}
       <div className="relative z-10 px-6 my-auto">
-        <MaskedLine reducedMotion={reducedMotion} delay={0.06}>
-          <p className="font-editorial italic text-[28px] sm:text-[32px] leading-tight text-[#0B120C]/80">
-            {stats.isLiveSpotifySnapshot ? 'Your sound, right now' : 'You pressed play for'}
-          </p>
-        </MaskedLine>
+        {beat === 1 ? (
+          <motion.div
+            key="beat-1"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            transition={{ duration: 0.5, ease: EDITORIAL_EASE }}
+            className="space-y-2"
+          >
+            <div className="font-mono-tabular text-xs font-bold uppercase tracking-[0.22em] text-[#0B120C]/55">
+              REWINDING {stats.scopeLabel}…
+            </div>
+            <p className="font-bold tracking-[-0.04em] text-4xl sm:text-5xl leading-[1.02] text-[#0B120C]">
+              {stats.isLiveSpotifySnapshot
+                ? 'Your soundtrack never stopped spinning.'
+                : 'You didn’t just press play.'}
+            </p>
+            <p className="font-editorial italic text-3xl text-[#0B120C]/75">
+              You lived inside the music.
+            </p>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="beat-2"
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.94, y: 18 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.65, ease: EDITORIAL_EASE }}
+          >
+            <MaskedLine reducedMotion={reducedMotion} delay={0.02}>
+              <p className="font-editorial italic text-[28px] sm:text-[32px] leading-tight text-[#0B120C]/80">
+                {stats.isLiveSpotifySnapshot ? 'Your sound, right now' : 'You pressed play for'}
+              </p>
+            </MaskedLine>
 
-        <motion.div
-          initial={reducedMotion ? false : { opacity: 0, y: 26, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ delay: 0.14, duration: 0.72, ease: EDITORIAL_EASE }}
-          className="mt-1"
-        >
-          <div className="font-bold tracking-[-0.055em] leading-[0.94] text-[clamp(4.1rem,15vw,5.6rem)] text-[#0B120C]">
-            <OdometerNumber value={stats.totalMinutes} reducedMotion={reducedMotion} />
-          </div>
-          <div className="font-bold tracking-[-0.03em] text-2xl sm:text-3xl text-[#0B120C]/90 mt-1">
-            {stats.isLiveSpotifySnapshot ? 'est. minutes in rotation.' : 'minutes of music.'}
-          </div>
-        </motion.div>
-
-        {/* Clean Swiss Hairline Stat Trio */}
-        <motion.div
-          initial={reducedMotion ? false : { opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3, duration: 0.6, ease: EDITORIAL_EASE }}
-          className="mt-8 pt-5 border-t border-[#0B120C]/20 grid grid-cols-3 gap-3"
-        >
-          {[
-            { label: 'HOURS', val: stats.totalHours, dec: 1 },
-            { label: 'ARTISTS', val: stats.uniqueArtists, dec: 0 },
-            { label: 'TRACKS', val: stats.uniqueTracks, dec: 0 },
-          ].map((item) => (
-            <div key={item.label}>
-              <div className="font-bold tracking-[-0.03em] text-2xl sm:text-3xl text-[#0B120C] leading-none">
-                <OdometerNumber value={item.val} decimals={item.dec} reducedMotion={reducedMotion} />
+            <div className="mt-1">
+              <div className="font-bold tracking-[-0.055em] leading-[0.94] text-[clamp(4.1rem,15vw,5.6rem)] text-[#0B120C]">
+                <OdometerNumber value={stats.totalMinutes} reducedMotion={reducedMotion} />
               </div>
-              <div className="font-mono-tabular text-[10px] font-bold tracking-[0.16em] text-[#0B120C]/55 mt-1.5">
-                {item.label}
+              <div className="font-bold tracking-[-0.03em] text-2xl sm:text-3xl text-[#0B120C]/90 mt-1">
+                {stats.isLiveSpotifySnapshot ? 'est. minutes in rotation.' : 'minutes of music.'}
               </div>
             </div>
-          ))}
-        </motion.div>
+
+            {/* Clean Swiss Hairline Stat Trio */}
+            <motion.div
+              initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.22, duration: 0.55, ease: EDITORIAL_EASE }}
+              className="mt-8 pt-5 border-t border-[#0B120C]/20 grid grid-cols-3 gap-3"
+            >
+              {[
+                { label: 'HOURS', val: stats.totalHours, dec: 1 },
+                { label: 'ARTISTS', val: stats.uniqueArtists, dec: 0 },
+                { label: 'TRACKS', val: stats.uniqueTracks, dec: 0 },
+              ].map((item) => (
+                <div key={item.label}>
+                  <div className="font-bold tracking-[-0.03em] text-2xl sm:text-3xl text-[#0B120C] leading-none">
+                    <OdometerNumber value={item.val} decimals={item.dec} reducedMotion={reducedMotion} />
+                  </div>
+                  <div className="font-mono-tabular text-[10px] font-bold tracking-[0.16em] text-[#0B120C]/55 mt-1.5">
+                    {item.label}
+                  </div>
+                </div>
+              ))}
+            </motion.div>
+          </motion.div>
+        )}
       </div>
 
       {/* Bottom Feature Card — Loudest Day */}
       <motion.div
         initial={reducedMotion ? false : { opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.44, duration: 0.65, ease: EDITORIAL_EASE }}
+        animate={{ opacity: beat === 2 ? 1 : 0, y: beat === 2 ? 0 : 20 }}
+        transition={{ delay: beat === 2 ? 0.34 : 0, duration: 0.55, ease: EDITORIAL_EASE }}
         className="relative z-10 mx-5 mb-6 rounded-2xl bg-[#0B120C] text-white px-5 py-4 flex items-center justify-between gap-4 shadow-[0_18px_40px_rgba(11,18,12,0.28)]"
       >
         <div className="min-w-0">
@@ -150,6 +203,8 @@ interface SlideTopArtistsProps extends SlideCommonProps {
 export function SlideTopArtists({
   stats,
   reducedMotion,
+  musicPlaying = false,
+  adaptivePalette,
   onInteractiveHoldChange,
 }: SlideTopArtistsProps) {
   const top = stats.topArtists[0];
@@ -190,10 +245,13 @@ export function SlideTopArtists({
     <div
       className="relative h-full w-full overflow-hidden text-white flex flex-col justify-between"
       style={{
-        background:
-          'linear-gradient(165deg, #E11D74 0%, #6D1B5C 36%, #140D1E 74%, #0B0912 100%)',
+        background: adaptivePalette
+          ? `linear-gradient(165deg, ${adaptivePalette[1]} 0%, ${adaptivePalette[2]}55 40%, ${adaptivePalette[0]} 78%, #0B0912 100%)`
+          : 'linear-gradient(165deg, #E11D74 0%, #6D1B5C 36%, #140D1E 74%, #0B0912 100%)',
       }}
     >
+      {/* Celebratory Canvas Confetti Burst when you nail Guess Your #1! */}
+      <ConfettiBurst active={revealed && isCorrect && !reducedMotion} />
       {/* Subtle luminous radial glow behind hero portrait */}
       <div
         className="absolute -top-12 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full blur-3xl opacity-50 pointer-events-none"
@@ -283,17 +341,20 @@ export function SlideTopArtists({
               className="relative z-10 px-6 pt-3 pb-2 flex items-center gap-4"
             >
               <div className="relative shrink-0">
-                <div
-                  className="absolute -inset-2 rounded-3xl blur-xl opacity-50"
-                  style={{ background: '#FF5C97' }}
+                <BeatPulseHalo
+                  playing={musicPlaying}
+                  color={adaptivePalette?.[1] ?? '#FF5C97'}
+                  reducedMotion={reducedMotion}
                 />
-                <GenerativeAlbumCover
-                  seed={top.artist}
-                  imageUrl={stats.coverArtByKey?.[normalizeKey(top.artist)]}
-                  size={100}
-                  rounded="xl"
-                  className="relative shadow-[0_18px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/25"
-                />
+                <Tilt3DCard reducedMotion={reducedMotion} maxTilt={14}>
+                  <GenerativeAlbumCover
+                    seed={top.artist}
+                    imageUrl={stats.coverArtByKey?.[normalizeKey(top.artist)]}
+                    size={104}
+                    rounded="xl"
+                    className="relative shadow-[0_18px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/25"
+                  />
+                </Tilt3DCard>
               </div>
 
               <div className="min-w-0 flex-1">
@@ -1412,7 +1473,217 @@ export function SlideEraComparison({
 }
 
 /* ============================================================================
- * FINAL SLIDE: SHAREABLE POSTER STUDIO — Live WYSIWYG Canvas + 4 Themes
+ * YOUR AUDIO AURA — Hypnotic Multi-Color Mood Orb Sculpted by Your Sound
+ * ========================================================================== */
+export function SlideAudioAura({
+  stats,
+  reducedMotion,
+  musicPlaying = false,
+  adaptivePalette,
+}: SlideCommonProps) {
+  const pal = adaptivePalette ?? stats.seedPalette;
+
+  // Derive 3 poetic sonic descriptors from chronotype, discovery, and loyalty
+  const word1 =
+    stats.chronotype.archetype === 'Night Owl'
+      ? 'Nocturnal'
+      : stats.chronotype.archetype === 'Dawn Chaser'
+      ? 'Sunlit'
+      : stats.chronotype.archetype === 'Twilight Cruiser'
+      ? 'Golden-Hour'
+      : 'Kinetic';
+
+  const word2 =
+    stats.discovery.newArtistPercent >= 55
+      ? 'Restless'
+      : stats.discovery.returningArtistPercent >= 65
+      ? 'Devoted'
+      : 'Curated';
+
+  const word3 =
+    stats.skipLoyalty.hasTelemetry && stats.skipLoyalty.overallSkipRate <= 15
+      ? 'Hypnotic'
+      : 'Electric';
+
+  return (
+    <div
+      className="relative h-full w-full overflow-hidden text-white flex flex-col justify-between px-6 pt-14 pb-7"
+      style={{
+        background: `radial-gradient(circle at 50% 42%, ${pal[2]}44 0%, ${pal[0]} 65%, #06060C 100%)`,
+      }}
+    >
+      <div className="flex items-center justify-between">
+        <span className="font-mono-tabular text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">
+          YOUR AUDIO AURA
+        </span>
+        <span className="font-mono-tabular text-[10px] font-bold uppercase tracking-[0.16em] text-white/55">
+          {stats.scopeLabel}
+        </span>
+      </div>
+
+      {/* Breathing Multi-Layered Aura Orb */}
+      <div className="relative my-auto flex items-center justify-center">
+        <AmbientRings
+          color="rgba(255,255,255,0.1)"
+          reducedMotion={reducedMotion}
+          className="absolute w-80 h-80"
+        />
+
+        <motion.div
+          animate={
+            reducedMotion
+              ? undefined
+              : {
+                  scale: musicPlaying ? [0.96, 1.07, 0.98] : [0.98, 1.03, 0.98],
+                  rotate: [0, 360],
+                }
+          }
+          transition={{
+            scale: { duration: musicPlaying ? 1.4 : 4.2, repeat: Infinity, ease: 'easeInOut' },
+            rotate: { duration: 24, repeat: Infinity, ease: 'linear' },
+          }}
+          className="relative w-56 h-56 sm:w-64 sm:h-64 rounded-full"
+          style={{
+            background: `conic-gradient(from 40deg, ${pal[1]}, ${pal[2]}, ${pal[3]}, ${pal[1]})`,
+            filter: 'blur(26px)',
+            opacity: 0.9,
+          }}
+        />
+
+        {/* Crisp Inner Glass Core */}
+        <motion.div
+          animate={
+            reducedMotion
+              ? undefined
+              : { scale: musicPlaying ? [0.98, 1.04, 0.98] : [1, 1.02, 1] }
+          }
+          transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute w-40 h-40 sm:w-44 sm:h-44 rounded-full ring-1 ring-white/30 backdrop-blur-md flex flex-col items-center justify-center text-center p-4 shadow-[inset_0_0_40px_rgba(255,255,255,0.28)]"
+          style={{
+            background: `radial-gradient(circle at 32% 28%, rgba(255,255,255,0.34), ${pal[1]}44 55%, ${pal[0]}bb 100%)`,
+          }}
+        >
+          <span className="font-mono-tabular text-[9px] font-bold uppercase tracking-[0.22em] text-white/75">
+            SONIC SIGNATURE
+          </span>
+          <span className="font-editorial italic text-2xl sm:text-3xl leading-tight text-white mt-1">
+            {word1}
+          </span>
+        </motion.div>
+      </div>
+
+      {/* 3 Poetic Mood Descriptors */}
+      <div className="text-center space-y-3">
+        <div className="flex items-center justify-center gap-2 flex-wrap">
+          {[word1, word2, word3].map((w, idx) => (
+            <motion.span
+              key={w}
+              initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.16 + idx * 0.1, duration: 0.5, ease: EDITORIAL_EASE }}
+              className="rounded-full bg-white/12 ring-1 ring-white/20 backdrop-blur-md px-3.5 py-1 font-bold text-xs tracking-wide text-white"
+            >
+              {w}
+            </motion.span>
+          ))}
+        </div>
+        <p className="font-editorial italic text-2xl text-white/85 leading-snug">
+          Sculpted by {stats.topArtists[0]?.artist ?? 'your rotation'} &amp; your{' '}
+          {stats.chronotype.archetype.toLowerCase()} rhythm.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * YOUR 4 SEASONS — Vibrant 2×2 Seasonal Soundtrack Grid
+ * ========================================================================== */
+interface SlideFourSeasonsProps {
+  allEvents: PlayEvent[];
+  selectedYear: number | 'all';
+  coverArtByKey?: Record<string, string>;
+  reducedMotion: boolean;
+}
+
+export function SlideFourSeasons({
+  allEvents,
+  selectedYear,
+  coverArtByKey,
+  reducedMotion,
+}: SlideFourSeasonsProps) {
+  const seasons = useMemo(
+    () => computeFourSeasons(allEvents, selectedYear),
+    [allEvents, selectedYear]
+  );
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-[#0B0B11] text-white flex flex-col justify-between px-5 pt-14 pb-6">
+      <div>
+        <span className="font-mono-tabular text-[11px] font-bold uppercase tracking-[0.2em] text-[#D2FF28]">
+          YOUR 4 SEASONS · {selectedYear === 'all' ? 'ALL-TIME' : selectedYear}
+        </span>
+        <h2 className="font-bold tracking-[-0.035em] text-2xl sm:text-3xl leading-tight mt-0.5">
+          How Your Year Sounded
+        </h2>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 my-auto py-2">
+        {seasons.map((s, idx) => (
+          <motion.div
+            key={s.id}
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.92, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ delay: 0.1 + idx * 0.08, duration: 0.5, ease: EDITORIAL_EASE }}
+            style={{ background: s.gradient }}
+            className="rounded-2xl p-3.5 flex flex-col justify-between min-h-[188px] ring-1 ring-white/15 shadow-lg"
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span
+                className="font-mono-tabular text-[10px] font-bold uppercase tracking-[0.16em]"
+                style={{ color: s.accent }}
+              >
+                {s.label}
+              </span>
+              <span className="font-mono-tabular text-[10px] text-white/60">{s.hours}h</span>
+            </div>
+
+            <div className="my-2.5 flex items-center gap-2.5">
+              <GenerativeAlbumCover
+                seed={s.topArtist}
+                imageUrl={
+                  coverArtByKey?.[`${normalizeKey(s.topTrackArtist)}::${normalizeKey(s.topTrack)}`] ??
+                  coverArtByKey?.[normalizeKey(s.topArtist)]
+                }
+                size={44}
+                rounded="lg"
+                className="shadow-md"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="font-bold text-xs text-white/95 truncate">{s.topArtist}</div>
+                <div className="font-mono-tabular text-[9px] text-white/55">{s.monthsLabel}</div>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-white/12">
+              <div className="font-mono-tabular text-[9px] uppercase tracking-wider text-white/55">
+                ANTHEM
+              </div>
+              <div className="font-bold text-xs text-white truncate mt-0.5">{s.topTrack}</div>
+            </div>
+          </motion.div>
+        ))}
+      </div>
+
+      <div className="font-mono-tabular text-[10px] text-white/45 text-center">
+        SEASONAL BREAKDOWN IN YOUR LOCAL TIMEZONE
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * FINAL SLIDE: SHAREABLE POSTER STUDIO — Holographic 3D Preview + 4 Themes
  * ========================================================================== */
 interface SlidePosterStudioProps extends SlideCommonProps {
   themeId: ExportThemeId;
@@ -1513,11 +1784,18 @@ export function SlidePosterStudio({
           className="lg:col-span-7 flex items-center justify-center h-full max-h-[44vh] lg:max-h-[64vh]"
         >
           {previewUrl ? (
-            <img
-              src={previewUrl}
-              alt={`Unspun ${stats.scopeLabel} poster in ${themeId} theme`}
-              className="max-h-full max-w-full w-auto h-auto rounded-2xl shadow-[0_24px_65px_rgba(0,0,0,0.7)] ring-1 ring-white/15 object-contain"
-            />
+            <Tilt3DCard
+              holographic
+              maxTilt={9}
+              reducedMotion={reducedMotion}
+              className="max-h-full max-w-full flex items-center justify-center"
+            >
+              <img
+                src={previewUrl}
+                alt={`Unspun ${stats.scopeLabel} poster in ${themeId} theme`}
+                className="max-h-[44vh] lg:max-h-[64vh] max-w-full w-auto h-auto rounded-2xl shadow-[0_24px_65px_rgba(0,0,0,0.7)] ring-1 ring-white/15 object-contain"
+              />
+            </Tilt3DCard>
           ) : (
             <div className="w-56 h-80 rounded-2xl bg-white/10 animate-pulse" />
           )}

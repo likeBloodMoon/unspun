@@ -18,9 +18,11 @@ import { EXPORT_THEMES } from '../ExportCard/themes';
 import { EDITORIAL_EASE } from './MotionPrimitives';
 import {
   SlideArtistSprint,
+  SlideAudioAura,
   SlideChronotype,
   SlideDiscovery,
   SlideEraComparison,
+  SlideFourSeasons,
   SlideObsessionStreak,
   SlidePosterStudio,
   SlideScale,
@@ -34,6 +36,7 @@ import {
   WrappedMusicPlayer,
   type ResolvedTrackPreview,
 } from '../../utils/musicPlayer';
+import { extractAdaptivePalette, type AdaptivePalette } from '../../utils/colorExtract';
 import { normalizeKey } from '../../engine/normalize';
 
 const SLIDE_DURATION_MS = 7800;
@@ -78,6 +81,7 @@ export function StoryPlayer({
   onOpenExplorer,
 }: StoryPlayerProps) {
   const hasSprintSlide = !stats.isLiveSpotifySnapshot && stats.activeDays >= 45;
+  const hasSeasonsSlide = !stats.isLiveSpotifySnapshot && stats.activeDays >= 90;
   const hasEraSlide = yearsAvailable.length >= 2 && !stats.isLiveSpotifySnapshot;
 
   // Dynamic ordered slide sequence
@@ -86,8 +90,10 @@ export function StoryPlayer({
     | 'artists'
     | 'sprint'
     | 'tracks'
+    | 'seasons'
     | 'streak'
     | 'clock'
+    | 'aura'
     | 'skip'
     | 'discovery'
     | 'era'
@@ -97,8 +103,10 @@ export function StoryPlayer({
     'artists',
     ...(hasSprintSlide ? (['sprint'] as const) : []),
     'tracks',
+    ...(hasSeasonsSlide ? (['seasons'] as const) : []),
     'streak',
     'clock',
+    'aura',
     'skip',
     'discovery',
     ...(hasEraSlide ? (['era'] as const) : []),
@@ -110,6 +118,24 @@ export function StoryPlayer({
   const [slide, setSlide] = useState(0);
   const currentSlideType = slideTypes[slide] ?? 'scale';
   const [quizHolding, setQuizHolding] = useState(false);
+  const [adaptivePalette, setAdaptivePalette] = useState<AdaptivePalette | null>(null);
+
+  // Extract real dominant colors from the user's #1 Artist photo for adaptive palettes!
+  useEffect(() => {
+    const topArtist = stats.topArtists[0]?.artist;
+    const imgUrl = topArtist ? stats.coverArtByKey?.[normalizeKey(topArtist)] : undefined;
+    if (!imgUrl) {
+      setAdaptivePalette(null);
+      return;
+    }
+    let cancelled = false;
+    void extractAdaptivePalette(imgUrl).then((pal) => {
+      if (!cancelled) setAdaptivePalette(pal);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [stats.topArtists, stats.coverArtByKey]);
   const [direction, setDirection] = useState(1);
   const [paused, setPaused] = useState(false);
   const [holding, setHolding] = useState(false);
@@ -251,18 +277,20 @@ export function StoryPlayer({
   useEffect(() => {
     const paletteMap: Record<typeof currentSlideType, [string, string, string, string]> = {
       scale: ['#081408', '#c8ff00', '#00b86b', '#1a3a1a'],
-      artists: ['#120816', '#e11d74', '#6d1b5c', '#ff6b9d'],
+      artists: adaptivePalette ?? ['#120816', '#e11d74', '#6d1b5c', '#ff6b9d'],
       sprint: ['#0a1628', '#d2ff28', '#38bdf8', '#1e293b'],
       tracks: ['#18120e', '#f5f1e8', '#e63928', '#33241c'],
+      seasons: ['#090d18', '#fde047', '#be185d', '#38bdf8'],
       streak: ['#16070a', '#ff4d1a', '#b81d38', '#ffd166'],
       clock: ['#050614', '#5eead4', '#4f46e5', '#a78bfa'],
+      aura: adaptivePalette ?? stats.seedPalette,
       skip: ['#120810', '#ff2a6d', '#1ed760', '#181020'],
       discovery: ['#0c0a1d', '#d2ff28', '#3b1d8e', '#1a103d'],
       era: ['#0b1128', '#38bdf8', '#3b0764', '#d2ff28'],
       poster: EXPORT_THEMES[exportTheme].shaderPalette,
     };
     onPaletteChange(paletteMap[currentSlideType] ?? stats.seedPalette);
-  }, [currentSlideType, stats.seedPalette, exportTheme, onPaletteChange]);
+  }, [currentSlideType, adaptivePalette, stats.seedPalette, exportTheme, onPaletteChange]);
 
   const goToSlide = useCallback(
     (next: number) => {
@@ -720,6 +748,8 @@ export function StoryPlayer({
               <SlideTopArtists
                 stats={stats}
                 reducedMotion={reducedMotion}
+                musicPlaying={musicPlaying}
+                adaptivePalette={adaptivePalette}
                 onInteractiveHoldChange={setQuizHolding}
               />
             )}
@@ -733,8 +763,24 @@ export function StoryPlayer({
               />
             )}
             {currentSlideType === 'tracks' && <SlideTopTracks stats={stats} reducedMotion={reducedMotion} />}
+            {currentSlideType === 'seasons' && (
+              <SlideFourSeasons
+                allEvents={allEvents}
+                selectedYear={selectedYear}
+                coverArtByKey={stats.coverArtByKey}
+                reducedMotion={reducedMotion}
+              />
+            )}
             {currentSlideType === 'streak' && <SlideObsessionStreak stats={stats} reducedMotion={reducedMotion} />}
             {currentSlideType === 'clock' && <SlideChronotype stats={stats} reducedMotion={reducedMotion} />}
+            {currentSlideType === 'aura' && (
+              <SlideAudioAura
+                stats={stats}
+                reducedMotion={reducedMotion}
+                musicPlaying={musicPlaying}
+                adaptivePalette={adaptivePalette}
+              />
+            )}
             {currentSlideType === 'skip' && <SlideSkipLoyalty stats={stats} reducedMotion={reducedMotion} />}
             {currentSlideType === 'discovery' && <SlideDiscovery stats={stats} reducedMotion={reducedMotion} />}
             {currentSlideType === 'era' && (

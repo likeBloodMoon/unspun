@@ -3,12 +3,19 @@
 **Local-first, privacy-first animated music recaps.** Turn your Spotify streaming history—or your ListenBrainz and Last.fm scrobbles—into a customizable 8-slide Wrapped experience with real music previews and print-sharp shareable posters. Zero backend, zero data uploads.
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![Version](https://img.shields.io/badge/version-0.5.0-d2ff28.svg)
+![Version](https://img.shields.io/badge/version-0.6.0-d2ff28.svg)
 ![Stack](https://img.shields.io/badge/React_19_+_Vite_+_TypeScript-111116.svg)
 
 ---
 
-## Features (`v0.5`)
+## Features (`v0.6`)
+
+- **Adaptive Cover-Art Color Extraction:** Samples dominant vibrant hues directly from your #1 Artist's real cover art on a tiny offscreen canvas so your WebGL backdrop, Top Artists slide, and Audio Aura orb adapt to your music's actual palette.
+- **Cinematic 2-Beat Reveals:** Suspense-to-drop pacing with expanding shockwave rings on hero stat reveals.
+- **Tactile 3D Tilting Artwork & Holographic Foil Posters:** Real-time cursor-tracking 3D perspective tilt + specular reflection on hero cover art, plus iridescent holographic foil on the Poster Studio preview.
+- **Your Audio Aura Slide:** Breathing multi-color aura orb sculpted from your chronotype, loyalty, discovery ratio, and cover palette.
+- **Your 4 Seasons Grid:** 2×2 seasonal soundtrack breakdown (**Winter / Spring / Summer / Fall**) showing the #1 artist and anthem for every season.
+- **Canvas Confetti & Music-Reactive Beat Pulse:** 60fps confetti explosion when you nail *Guess Your #1* and a live breathing halo synced to soundtrack playback.
 
 - **"Guess Your #1" Interactive Reveal:** Tap your pick from 3 shuffled contenders before unveiling your #1 Artist leaderboard.
 - **Top Artist Sprint:** Animated month-by-month racing bar chart showing which artist held the `#1` crown from Jan → Dec with live spring overtaking and interactive month scrubbing.

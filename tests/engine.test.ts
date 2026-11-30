@@ -13,6 +13,7 @@ import {
 import { dedupePlayEvents } from '../src/engine/dedupe';
 import { computeEraComparison } from '../src/engine/eraCompare';
 import { computeArtistSprint } from '../src/engine/sprint';
+import { computeFourSeasons } from '../src/engine/seasons';
 import {
   buildBlendProfile,
   computeTasteBlend,
@@ -332,5 +333,9 @@ describe('Timezone rollovers, streaks, and randomized demo engine', () => {
     const blend = computeTasteBlend(decoded, p2);
     expect(blend.compatibilityPercent).toBeGreaterThanOrEqual(12);
     expect(blend.compatibilityPercent).toBeLessThanOrEqual(99);
+
+    const seasons = computeFourSeasons(d1.events, 2026);
+    expect(seasons).toHaveLength(4);
+    expect(seasons.some((s) => s.hours > 0)).toBe(true);
   });
 });
