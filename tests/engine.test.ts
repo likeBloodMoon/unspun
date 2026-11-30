@@ -10,6 +10,8 @@ import {
   buildDailyHeatmap,
   buildFirstDiscoveriesTimeline,
 } from '../src/engine/explorer';
+import { dedupePlayEvents } from '../src/engine/dedupe';
+import { computeEraComparison } from '../src/engine/eraCompare';
 import { generateRandomDemoDataset } from '../src/engine/sampleData';
 
 describe('Spotify adapters & negative cases', () => {
@@ -92,11 +94,11 @@ describe('Spotify adapters & negative cases', () => {
     expect(summary.ignoredFiles).toContain('Spotify Extended Streaming History/broken.json');
   });
 
-  it('throws cleanly on empty ZIP with no history JSON', () => {
+  it('throws cleanly on empty ZIP with no history files', () => {
     const emptyZip = zipSync({ 'notes.txt': strToU8('hello') });
     expect(() =>
       ingestBuffers([{ name: 'empty.zip', buffer: emptyZip.buffer as ArrayBuffer }])
-    ).toThrow(/No Spotify JSON/i);
+    ).toThrow(/No supported history files/i);
   });
 });
 
@@ -226,5 +228,78 @@ describe('Timezone rollovers, streaks, and randomized demo engine', () => {
     const timeline = buildFirstDiscoveriesTimeline(demo.events);
     expect(timeline.length).toBeGreaterThan(5);
     expect(timeline[0].firstDateKey <= timeline[timeline.length - 1].firstDateKey).toBe(true);
+  });
+
+  it('parses Apple Music CSV, Last.fm CSV, ListenBrainz JSONL, and YouTube Music Takeout + deduplicates across sources', () => {
+    const appleCsv = [
+      'Song Name,Artist Name,Container Name,Play Duration Milliseconds,Event End Timestamp,End Reason Type',
+      'Let It Happen,Tame Impala,Currents,240000,2026-05-01T20:15:10Z,NATURAL_END_OF_TRACK',
+    ].join('\n');
+
+    const lastFmCsv = [
+      'artist,album,track,date',
+      'Tame Impala,Currents,Let It Happen,2026-05-01T20:15:40Z',
+      'Radiohead,In Rainbows,Reckoner,2026-05-02T21:00:00Z',
+    ].join('\n');
+
+    const lbJsonl = JSON.stringify({
+      listened_at: Math.floor(Date.parse('2026-05-03T18:30:00Z') / 1000),
+      track_metadata: {
+        track_name: 'Nights',
+        artist_name: 'Frank Ocean',
+        release_name: 'Blonde',
+      },
+    });
+
+    const ytJson = JSON.stringify([
+      {
+        header: 'YouTube Music',
+        title: 'Watched Digital Love',
+        titleUrl: 'https://music.youtube.com/watch?v=abc',
+        subtitles: [{ name: 'Daft Punk - Topic' }],
+        time: '2026-05-04T14:00:00Z',
+      },
+      {
+        header: 'YouTube',
+        title: 'Watched Some Random Vlog',
+        titleUrl: 'https://www.youtube.com/watch?v=xyz',
+        subtitles: [{ name: 'Random Channel' }],
+        time: '2026-05-04T14:10:00Z',
+      },
+    ]);
+
+    const summary = ingestBuffers([
+      { name: 'Apple Music Play Activity.csv', buffer: strToU8(appleCsv).buffer as ArrayBuffer },
+      { name: 'lastfm_scrobbles.csv', buffer: strToU8(lastFmCsv).buffer as ArrayBuffer },
+      { name: 'listens.jsonl', buffer: strToU8(lbJsonl).buffer as ArrayBuffer },
+      { name: 'watch-history.json', buffer: strToU8(ytJson).buffer as ArrayBuffer },
+    ]);
+
+    // 5 total plays across 4 files, minus 1 duplicate (Let It Happen in same minute) = 4 unique plays!
+    expect(summary.events).toHaveLength(4);
+    expect(summary.detectedSources).toEqual(
+      expect.arrayContaining(['apple-music', 'lastfm-csv', 'listenbrainz', 'youtube-music'])
+    );
+    // Higher-fidelity Apple Music record (240000ms) won over Last.fm (210000ms)
+    const tamePlay = summary.events.find((e) => e.artist === 'Tame Impala');
+    expect(tamePlay?.source).toBe('apple-music');
+    expect(tamePlay?.msPlayed).toBe(240000);
+    // YouTube Music cleaned "Watched " and " - Topic", and excluded regular YouTube vlog
+    const daftPlay = summary.events.find((e) => e.artist === 'Daft Punk');
+    expect(daftPlay?.track).toBe('Digital Love');
+
+    // Direct dedupe check
+    const { duplicatesRemoved } = dedupePlayEvents([...summary.events, summary.events[0]]);
+    expect(duplicatesRemoved).toBe(1);
+  });
+
+  it('computes Era Comparison between two years cleanly', () => {
+    const demo = generateRandomDemoDataset(777);
+    const era = computeEraComparison(demo.events, 2023, 2026);
+    expect(era.eraA.year).toBe(2023);
+    expect(era.eraB.year).toBe(2026);
+    expect(era.turnoverPercent).toBeGreaterThanOrEqual(0);
+    expect(era.turnoverPercent).toBeLessThanOrEqual(100);
+    expect(era.eraB.topArtists.length).toBeGreaterThan(0);
   });
 });

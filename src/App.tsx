@@ -5,6 +5,7 @@ import { StoryPlayer } from './components/StoryPlayer/StoryPlayer';
 import { ExplorerDashboard } from './components/Explorer/ExplorerDashboard';
 import { generateRandomDemoDataset } from './engine/sampleData';
 import { computeRecapStats } from './engine/stats';
+import { mergeIngestSummaries } from './engine/dedupe';
 import {
   exchangeSpotifyPkceCode,
   fetchSpotifyLiveSnapshot,
@@ -57,6 +58,7 @@ export default function App() {
 
   // v0.2 Local Vault & Opt-In Cover Art state
   const [savedVaultMeta, setSavedVaultMeta] = useState<VaultMetadata | null>(null);
+  const [mergeNotice, setMergeNotice] = useState<string | null>(null);
   const [optInCovers, setOptInCovers] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('unspun_optin_covers') === 'true';
@@ -423,6 +425,58 @@ export default function App() {
     [persistAndOpen]
   );
 
+  const handleMergeFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      if (!summary) return;
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      setMergeNotice('Stitching & deduplicating archive…');
+      try {
+        const rawFiles = await Promise.all(
+          files.map(async (f) => ({
+            name: f.name,
+            buffer: await f.arrayBuffer(),
+          }))
+        );
+
+        const worker = new Worker(new URL('./workers/ingest.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+
+        worker.onmessage = (event: MessageEvent<IngestWorkerMessage>) => {
+          const msg = event.data;
+          if (msg.type === 'result') {
+            const merged = mergeIngestSummaries(summary, msg.summary);
+            setSummary(merged.summary);
+            void saveLibraryToVault(merged.summary).then((meta) => {
+              if (meta) setSavedVaultMeta(meta);
+            });
+            setMergeNotice(
+              `Stitched +${merged.addedCount.toLocaleString('en-US')} new plays (${merged.duplicatesRemoved.toLocaleString('en-US')} cross-source duplicates removed).`
+            );
+            setTimeout(() => setMergeNotice(null), 6500);
+            worker.terminate();
+          } else if (msg.type === 'error') {
+            setMergeNotice(`Merge failed: ${msg.message}`);
+            worker.terminate();
+          }
+        };
+
+        worker.onerror = () => {
+          setMergeNotice('Merge worker encountered an error.');
+          worker.terminate();
+        };
+
+        const transferables = rawFiles.map((r) => r.buffer);
+        worker.postMessage({ files: rawFiles }, transferables);
+      } catch (err) {
+        setMergeNotice(err instanceof Error ? err.message : 'Unable to merge selected files.');
+      }
+    },
+    [summary]
+  );
+
   const handleExit = useCallback(() => {
     setSummary(null);
     setCustomRange(null);
@@ -448,11 +502,14 @@ export default function App() {
             onPlayStory={() => setViewMode('story')}
             onExit={handleExit}
             onWipeVault={handleWipeVault}
+            onMergeFiles={handleMergeFiles}
+            mergeNotice={mergeNotice}
             hasSavedVault={Boolean(savedVaultMeta)}
           />
         ) : (
           <StoryPlayer
             stats={stats}
+            allEvents={summary.events}
             yearsAvailable={summary.yearsAvailable}
             selectedYear={selectedYear}
             onSelectYear={(yr) => {

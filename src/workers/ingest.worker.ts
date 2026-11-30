@@ -1,6 +1,15 @@
 import { unzipSync, strFromU8 } from 'fflate';
 import { isSpotifyExtendedPayload, parseSpotifyExtended } from '../adapters/spotifyExtended';
 import { isSpotifyAccountPayload, parseSpotifyAccount } from '../adapters/spotifyAccount';
+import { isLastFmCsv, parseCsvRows, parseLastFmCsv } from '../adapters/lastfmCsv';
+import { isAppleMusicCsv, parseAppleMusicCsv } from '../adapters/appleMusicCsv';
+import {
+  isListenBrainzPayload,
+  parseListenBrainzJsonl,
+  parseListenBrainzRecords,
+} from '../adapters/listenbrainzFile';
+import { isYouTubeMusicTakeout, parseYouTubeMusicTakeout } from '../adapters/youtubeMusicJson';
+import { dedupePlayEvents } from '../engine/dedupe';
 import { getAvailableYears } from '../engine/stats';
 import type { DataSource, IngestSummary, IngestWorkerMessage, PlayEvent } from '../types';
 
@@ -8,6 +17,8 @@ export interface IngestRawFile {
   name: string;
   buffer: ArrayBuffer;
 }
+
+const SUPPORTED_EXT = /\.(json|jsonl|ndjson|csv)$/i;
 
 export function ingestBuffers(
   files: IngestRawFile[],
@@ -18,7 +29,7 @@ export function ingestBuffers(
   const ignoredFiles: string[] = [];
   const detectedSources = new Set<DataSource>();
 
-  const jsonPayloads: { name: string; bytes: Uint8Array }[] = [];
+  const payloads: { name: string; bytes: Uint8Array }[] = [];
 
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
@@ -31,11 +42,12 @@ export function ingestBuffers(
       try {
         unzipped = unzipSync(u8, {
           filter: (entry) =>
-            !entry.name.startsWith('__MACOSX/') &&
-            entry.name.toLowerCase().endsWith('.json'),
+            !entry.name.startsWith('__MACOSX/') && SUPPORTED_EXT.test(entry.name),
         });
       } catch {
-        throw new Error(`Could not decompress "${file.name}". The ZIP archive appears corrupted or unsupported.`);
+        throw new Error(
+          `Could not decompress "${file.name}". The ZIP archive appears corrupted or unsupported.`
+        );
       }
 
       const entries = Object.entries(unzipped);
@@ -43,32 +55,82 @@ export function ingestBuffers(
         ignoredFiles.push(file.name);
       }
       for (const [entryName, entryBytes] of entries) {
-        jsonPayloads.push({ name: entryName, bytes: entryBytes });
+        payloads.push({ name: entryName, bytes: entryBytes });
       }
-    } else if (lower.endsWith('.json')) {
-      jsonPayloads.push({ name: file.name, bytes: u8 });
+    } else if (SUPPORTED_EXT.test(lower)) {
+      payloads.push({ name: file.name, bytes: u8 });
     } else {
       ignoredFiles.push(file.name);
     }
   }
 
-  if (jsonPayloads.length === 0) {
+  if (payloads.length === 0) {
     throw new Error(
-      'No Spotify JSON history files found. Upload your Spotify Extended Streaming History ZIP, 1-Year Account Data ZIP, or Streaming_History_Audio_*.json files.'
+      'No supported history files found. Drop a Spotify ZIP/JSON, Apple Music CSV, Last.fm CSV, ListenBrainz JSON/JSONL, or YouTube Music Takeout JSON.'
     );
   }
 
-  for (let i = 0; i < jsonPayloads.length; i++) {
-    const item = jsonPayloads[i];
-    const pct = 25 + Math.round(((i + 1) / jsonPayloads.length) * 65);
-    onProgress?.(`Parsing ${item.name.split('/').pop() ?? item.name}…`, pct, i + 1, jsonPayloads.length);
+  for (let i = 0; i < payloads.length; i++) {
+    const item = payloads[i];
+    const lower = item.name.toLowerCase();
+    const pct = 25 + Math.round(((i + 1) / payloads.length) * 62);
+    onProgress?.(
+      `Parsing ${item.name.split('/').pop() ?? item.name}…`,
+      pct,
+      i + 1,
+      payloads.length
+    );
 
+    const text = strFromU8(item.bytes);
+
+    if (lower.endsWith('.csv')) {
+      const rows = parseCsvRows(text);
+      if (isAppleMusicCsv(rows)) {
+        const evs = parseAppleMusicCsv(rows);
+        if (evs.length > 0) {
+          allEvents.push(...evs);
+          detectedSources.add('apple-music');
+        } else {
+          ignoredFiles.push(item.name);
+        }
+      } else if (isLastFmCsv(rows)) {
+        const evs = parseLastFmCsv(rows);
+        if (evs.length > 0) {
+          allEvents.push(...evs);
+          detectedSources.add('lastfm-csv');
+        } else {
+          ignoredFiles.push(item.name);
+        }
+      } else {
+        ignoredFiles.push(item.name);
+      }
+      continue;
+    }
+
+    if (lower.endsWith('.jsonl') || lower.endsWith('.ndjson')) {
+      const evs = parseListenBrainzJsonl(text);
+      if (evs.length > 0) {
+        allEvents.push(...evs);
+        detectedSources.add('listenbrainz');
+      } else {
+        ignoredFiles.push(item.name);
+      }
+      continue;
+    }
+
+    // Standard JSON (Spotify Extended, Spotify Account, ListenBrainz JSON, YouTube Music Takeout)
     let parsed: unknown;
     try {
-      const text = strFromU8(item.bytes);
       parsed = JSON.parse(text);
     } catch {
-      ignoredFiles.push(item.name);
+      // Fallback: some ListenBrainz dumps use .json extension for JSONL
+      const jsonlEvs = parseListenBrainzJsonl(text);
+      if (jsonlEvs.length > 0) {
+        allEvents.push(...jsonlEvs);
+        detectedSources.add('listenbrainz');
+      } else {
+        ignoredFiles.push(item.name);
+      }
       continue;
     }
 
@@ -89,6 +151,22 @@ export function ingestBuffers(
       } else {
         ignoredFiles.push(item.name);
       }
+    } else if (isListenBrainzPayload(parsed)) {
+      const evs = parseListenBrainzRecords(parsed as unknown[]);
+      if (evs.length > 0) {
+        allEvents.push(...evs);
+        detectedSources.add('listenbrainz');
+      } else {
+        ignoredFiles.push(item.name);
+      }
+    } else if (isYouTubeMusicTakeout(parsed)) {
+      const evs = parseYouTubeMusicTakeout(parsed);
+      if (evs.length > 0) {
+        allEvents.push(...evs);
+        detectedSources.add('youtube-music');
+      } else {
+        ignoredFiles.push(item.name);
+      }
     } else {
       ignoredFiles.push(item.name);
     }
@@ -96,29 +174,48 @@ export function ingestBuffers(
 
   if (allEvents.length === 0) {
     throw new Error(
-      'Found JSON files, but none contained playable Spotify music streams. Make sure you uploaded Streaming_History_Audio_*.json or StreamingHistory_music_*.json.'
+      'Found files, but none contained playable music history. Supported: Spotify ZIP/JSON, Apple Music CSV, Last.fm CSV, ListenBrainz JSON/JSONL, and YouTube Music Takeout JSON.'
     );
   }
 
-  onProgress?.('Crunching listening timeline…', 95, jsonPayloads.length, jsonPayloads.length);
-  allEvents.sort((a, b) => a.ts - b.ts);
+  onProgress?.('Deduplicating & stitching timeline…', 94, payloads.length, payloads.length);
+  const { events: deduped } =
+    detectedSources.size > 1 || files.length > 1
+      ? dedupePlayEvents(allEvents)
+      : { events: allEvents.sort((a, b) => a.ts - b.ts) };
 
-  const shortPlayCount = allEvents.filter((e) => e.msPlayed < 30_000).length;
-  const hasSkipTelemetry = detectedSources.has('spotify-extended');
+  const shortPlayCount = deduped.filter((e) => e.msPlayed < 30_000).length;
+  const hasSkipTelemetry =
+    detectedSources.has('spotify-extended') || detectedSources.has('apple-music');
+
+  const sourcesArr = Array.from(detectedSources);
+  const liveSourceLabel =
+    sourcesArr.length > 1
+      ? `Stitched Library (${sourcesArr.length} sources)`
+      : sourcesArr[0] === 'apple-music'
+      ? 'Apple Music Archive'
+      : sourcesArr[0] === 'youtube-music'
+      ? 'YouTube Music Takeout'
+      : sourcesArr[0] === 'lastfm-csv'
+      ? 'Last.fm CSV Export'
+      : sourcesArr[0] === 'listenbrainz'
+      ? 'ListenBrainz Dump'
+      : undefined;
 
   return {
-    events: allEvents,
+    events: deduped,
     podcastCount,
     shortPlayCount,
     ignoredFiles,
-    detectedSources: Array.from(detectedSources),
+    detectedSources: sourcesArr,
     hasSkipTelemetry,
-    yearsAvailable: getAvailableYears(allEvents),
+    yearsAvailable: getAvailableYears(deduped),
     isDemo: false,
+    liveSourceLabel,
   };
 }
 
-// Web Worker message handler (guarded so `ingestBuffers` can also be imported in Vitest!)
+// Web Worker message handler (guarded so `ingestBuffers` can also be imported in Vitest)
 const isWorkerContext =
   typeof self !== 'undefined' &&
   typeof (self as unknown as DedicatedWorkerGlobalScope).postMessage === 'function' &&

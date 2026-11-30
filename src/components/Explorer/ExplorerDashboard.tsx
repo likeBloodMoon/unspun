@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUpDown,
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Compass,
+  FolderPlus,
   Image as ImageIcon,
   Play,
   Search,
@@ -39,6 +40,8 @@ interface ExplorerDashboardProps {
   onPlayStory: () => void;
   onExit: () => void;
   onWipeVault: () => void;
+  onMergeFiles?: (files: FileList | File[]) => void;
+  mergeNotice?: string | null;
   hasSavedVault: boolean;
 }
 
@@ -60,8 +63,11 @@ export function ExplorerDashboard({
   onPlayStory,
   onExit,
   onWipeVault,
+  onMergeFiles,
+  mergeNotice,
   hasSavedVault,
 }: ExplorerDashboardProps) {
+  const mergeInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<ExplorerTab>('overview');
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [selectedArtist, setSelectedArtist] = useState<string | null>(null);
@@ -363,6 +369,34 @@ export function ExplorerDashboard({
               </button>
             )}
 
+            {/* Merge / Stitch Another Archive */}
+            {onMergeFiles && (
+              <>
+                <input
+                  ref={mergeInputRef}
+                  type="file"
+                  accept=".zip,.json,.jsonl,.ndjson,.csv,application/zip,application/json,text/csv"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      onMergeFiles(e.target.files);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => mergeInputRef.current?.click()}
+                  title="Stitch another archive (Spotify, Apple Music, Last.fm, ListenBrainz, YouTube Music) with automatic deduplication"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/15 px-3 py-1.5 font-mono-tabular text-xs font-bold text-white transition cursor-pointer"
+                >
+                  <FolderPlus className="w-3.5 h-3.5 text-[#D2FF28]" />
+                  <span className="hidden md:inline">Merge Archive</span>
+                </button>
+              </>
+            )}
+
             {/* Launch Story CTA */}
             <button
               type="button"
@@ -389,6 +423,12 @@ export function ExplorerDashboard({
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-5 sm:px-8 py-6 space-y-6">
+        {mergeNotice && (
+          <div className="rounded-2xl bg-[#1ED760]/15 border border-[#1ED760]/40 px-4 py-3 font-mono-tabular text-xs font-bold text-[#1ED760]">
+            {mergeNotice}
+          </div>
+        )}
+
         {/* KPI Strip */}
         <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {[

@@ -3,12 +3,17 @@
 **Local-first, privacy-first animated music recaps.** Turn your Spotify streaming history—or your ListenBrainz and Last.fm scrobbles—into a customizable 8-slide Wrapped experience with real music previews and print-sharp shareable posters. Zero backend, zero data uploads.
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![Version](https://img.shields.io/badge/version-0.2.0-d2ff28.svg)
+![Version](https://img.shields.io/badge/version-0.4.0-d2ff28.svg)
 ![Stack](https://img.shields.io/badge/React_19_+_Vite_+_TypeScript-111116.svg)
 
 ---
 
-## Features (`v0.2`)
+## Features (`v0.4`)
+
+- **Universal Music Escape & Stitching:**
+  - Client-side file import adapters for **Spotify** (Extended & 1-Year ZIP/JSON), **Apple Music** Play Activity CSV, **Last.fm** CSV exports, **ListenBrainz** JSON/JSONL dumps, and **YouTube Music** Google Takeout JSON.
+  - **Cross-Source Deduplication:** Merge multiple archives into one continuous lifetime timeline (deduplicating via normalized `(track, artist, minute_bucket)` keys while preserving the highest-fidelity play record).
+  - **Era Comparison Slide:** Side-by-side animated comparison (*"2023 You vs. 2026 You"*) showing taste drift, artist turnover, listening-clock shifts, and ride-or-die survivors.
 
 - **Local IndexedDB Vault:** Uploaded archives and live syncs persist locally in IndexedDB for instant reloads—paired with a visible 1-click **Wipe All Local Data** button on both the landing page and Explorer dashboard.
 - **Time Travel Controls:** Switch instantaneously between any single year, **All-Time**, seasonal presets (e.g., *Summer 2026*, *Last 90 Days*), or custom From/To date ranges across both the Story Player and Explorer.

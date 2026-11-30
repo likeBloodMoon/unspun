@@ -157,7 +157,7 @@ export function Dropzone({
                 Unspun
               </div>
               <div className="font-mono-tabular text-[10px] font-bold tracking-[0.18em] uppercase text-white/55 mt-0.5">
-                v0.2 · LOCAL VAULT + EXPLORER
+                v0.4 · UNIVERSAL MUSIC ESCAPE
               </div>
             </div>
           </div>
@@ -313,7 +313,7 @@ export function Dropzone({
               <input
                 ref={inputRef}
                 type="file"
-                accept=".zip,.json,application/zip,application/json"
+                accept=".zip,.json,.jsonl,.ndjson,.csv,application/zip,application/json,text/csv"
                 multiple
                 className="hidden"
                 onChange={(e) => {
@@ -446,11 +446,11 @@ export function Dropzone({
                     </div>
 
                     <h2 className="font-bold tracking-[-0.03em] text-2xl leading-tight text-[#111116]">
-                      Drop your Spotify ZIP
+                      Drop any music archive
                     </h2>
                     <p className="text-xs text-[#111116]/65 mt-1.5 max-w-xs leading-relaxed">
-                      Complete lifetime history + exact minutes + skip stats.{' '}
-                      <strong className="text-[#111116]">Zero network requests.</strong>
+                      Spotify ZIP/JSON, Apple Music CSV, Last.fm CSV, ListenBrainz JSON/JSONL &amp; YouTube Music Takeout.{' '}
+                      <strong className="text-[#111116]">Drop multiple to stitch &amp; dedupe.</strong>
                     </p>
 
                     <button
@@ -459,7 +459,7 @@ export function Dropzone({
                       className="mt-4 w-full rounded-full bg-[#111116] hover:bg-[#22222c] text-white py-3 px-4 font-bold text-sm flex items-center justify-center gap-2 transition shadow-md cursor-pointer"
                     >
                       <FileArchive className="w-4 h-4 text-[#D2FF28]" />
-                      Browse ZIP or JSON Files
+                      Browse ZIP, JSON, JSONL or CSV
                     </button>
 
                     {/* 3-Step Guide */}

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
+  ArrowRight,
   Check,
   Compass,
   Download,
@@ -12,7 +13,8 @@ import {
   SkipForward,
   Sparkles,
 } from 'lucide-react';
-import type { ExportFormatId, ExportThemeId, RecapStats } from '../../types';
+import type { ExportFormatId, ExportThemeId, PlayEvent, RecapStats } from '../../types';
+import { computeEraComparison } from '../../engine/eraCompare';
 import { formatShortDate, normalizeKey } from '../../engine/normalize';
 import { EDITORIAL_EASE, MaskedLine, OdometerNumber } from './MotionPrimitives';
 import { AmbientRings, GenerativeAlbumCover, KineticMarquee } from './GraphicMotifs';
@@ -985,7 +987,172 @@ export function SlideDiscovery({ stats, reducedMotion }: SlideCommonProps) {
 }
 
 /* ============================================================================
- * SLIDE 8: FINAL SHAREABLE POSTER STUDIO — Live WYSIWYG Canvas + 4 Themes
+ * SLIDE 8 (MULTI-YEAR): ERA COMPARISON — "2023 You vs. 2026 You"
+ * ========================================================================== */
+interface SlideEraComparisonProps {
+  allEvents: PlayEvent[];
+  yearsAvailable: number[];
+  reducedMotion: boolean;
+}
+
+export function SlideEraComparison({
+  allEvents,
+  yearsAvailable,
+  reducedMotion,
+}: SlideEraComparisonProps) {
+  const sortedAsc = useMemo(() => [...yearsAvailable].sort((a, b) => a - b), [yearsAvailable]);
+  const [yearA, setYearA] = useState(sortedAsc[0] ?? 2023);
+  const [yearB, setYearB] = useState(sortedAsc[sortedAsc.length - 1] ?? 2026);
+
+  const era = useMemo(
+    () => computeEraComparison(allEvents, yearA, yearB),
+    [allEvents, yearA, yearB]
+  );
+
+  const formatHr = (h: number) => (h === 0 ? '12AM' : h === 12 ? '12PM' : h < 12 ? `${h}AM` : `${h - 12}PM`);
+
+  return (
+    <div
+      className="relative h-full w-full overflow-hidden text-white flex flex-col justify-between px-6 pt-14 pb-6"
+      style={{
+        background:
+          'linear-gradient(155deg, #0F172A 0%, #1E1B4B 48%, #3B0764 100%)',
+      }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* Top Kicker + Interactive Year Pickers */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono-tabular text-[11px] font-bold uppercase tracking-[0.2em] text-[#38BDF8]">
+          08 / ERA COMPARISON
+        </span>
+        <div className="flex items-center gap-1.5 font-mono-tabular text-xs">
+          <select
+            aria-label="Compare earlier year"
+            value={yearA}
+            onChange={(e) => setYearA(Number(e.target.value))}
+            className="rounded-full bg-white/12 border border-white/20 px-2.5 py-0.5 font-bold text-white cursor-pointer"
+          >
+            {sortedAsc.map((y) => (
+              <option key={y} value={y} className="bg-[#0f172a]">
+                {y}
+              </option>
+            ))}
+          </select>
+          <span className="text-white/50">vs</span>
+          <select
+            aria-label="Compare later year"
+            value={yearB}
+            onChange={(e) => setYearB(Number(e.target.value))}
+            className="rounded-full bg-[#D2FF28] text-[#0B120C] px-2.5 py-0.5 font-bold cursor-pointer"
+          >
+            {sortedAsc.map((y) => (
+              <option key={y} value={y} className="bg-[#0f172a] text-white">
+                {y}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Title & Taste Drift Verdict */}
+      <div className="mt-2">
+        <MaskedLine reducedMotion={reducedMotion} delay={0.08}>
+          <h2 className="font-bold tracking-[-0.035em] text-3xl sm:text-[34px] leading-[1.06]">
+            {yearA} You <span className="text-[#38BDF8]">vs.</span> {yearB} You
+          </h2>
+        </MaskedLine>
+        <p className="font-editorial italic text-xl text-white/80 mt-1">
+          {era.verdictSubtitle}
+        </p>
+      </div>
+
+      {/* Side-by-Side Era Columns */}
+      <div className="grid grid-cols-2 gap-3 my-auto py-2">
+        {[
+          { snap: era.eraA, accent: '#38BDF8', bg: 'bg-white/[0.07]' },
+          { snap: era.eraB, accent: '#D2FF28', bg: 'bg-white/[0.11] ring-1 ring-[#D2FF28]/35' },
+        ].map(({ snap, accent, bg }, idx) => (
+          <motion.div
+            key={`${snap.year}-${idx}`}
+            initial={reducedMotion ? false : { opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.16 + idx * 0.1, duration: 0.5, ease: EDITORIAL_EASE }}
+            className={`rounded-2xl p-3.5 flex flex-col justify-between ${bg}`}
+          >
+            <div>
+              <div
+                className="font-mono-tabular font-bold text-lg leading-none"
+                style={{ color: accent }}
+              >
+                {snap.year}
+              </div>
+              <div className="font-mono-tabular text-[11px] text-white/60 mt-1">
+                {snap.totalHours}h · {snap.uniqueArtists} artists
+              </div>
+
+              <div className="mt-3 space-y-1.5">
+                {snap.topArtists.map((a, i) => (
+                  <div key={a.artist} className="text-xs flex items-center gap-1.5">
+                    <span className="font-mono-tabular opacity-50">{i + 1}.</span>
+                    <span className="font-bold truncate">{a.artist}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-3 pt-2.5 border-t border-white/10 font-mono-tabular text-[10px] text-white/70">
+              {snap.archetype} · Peak {formatHr(snap.peakHour)}
+            </div>
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Turnover & Survivors Footer */}
+      <motion.div
+        initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.36, duration: 0.5, ease: EDITORIAL_EASE }}
+        className="rounded-2xl bg-black/35 ring-1 ring-white/12 p-4 space-y-2.5"
+      >
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="font-mono-tabular text-[10px] uppercase tracking-[0.16em] text-white/55">
+              TASTE DRIFT ({era.verdictTitle.toUpperCase()})
+            </div>
+            <div className="font-bold text-2xl text-[#D2FF28] leading-tight">
+              <OdometerNumber value={era.turnoverPercent} suffix="% new artists" reducedMotion={reducedMotion} />
+            </div>
+          </div>
+          <div className="text-right font-mono-tabular">
+            <div className="text-xs font-bold text-[#38BDF8] inline-flex items-center gap-1">
+              {formatHr(era.eraA.peakHour)} <ArrowRight className="w-3 h-3" /> {formatHr(era.eraB.peakHour)}
+            </div>
+            <div className="text-[10px] text-white/50">
+              {era.hoursDeltaPercent >= 0 ? `+${era.hoursDeltaPercent}%` : `${era.hoursDeltaPercent}%`} hrs
+            </div>
+          </div>
+        </div>
+
+        {era.survivors.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/10">
+            <span className="font-mono-tabular text-[10px] text-white/50 mr-1">SURVIVORS:</span>
+            {era.survivors.map((s) => (
+              <span
+                key={s}
+                className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-white"
+              >
+                {s}
+              </span>
+            ))}
+          </div>
+        )}
+      </motion.div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * FINAL SLIDE: SHAREABLE POSTER STUDIO — Live WYSIWYG Canvas + 4 Themes
  * ========================================================================== */
 interface SlidePosterStudioProps extends SlideCommonProps {
   themeId: ExportThemeId;

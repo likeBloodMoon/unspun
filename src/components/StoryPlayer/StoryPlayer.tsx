@@ -13,12 +13,13 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { ExportThemeId, RecapStats, SpotifyTimeRange } from '../../types';
+import type { ExportThemeId, PlayEvent, RecapStats, SpotifyTimeRange } from '../../types';
 import { EXPORT_THEMES } from '../ExportCard/themes';
 import { EDITORIAL_EASE } from './MotionPrimitives';
 import {
   SlideChronotype,
   SlideDiscovery,
+  SlideEraComparison,
   SlideObsessionStreak,
   SlidePosterStudio,
   SlideScale,
@@ -34,7 +35,6 @@ import {
 } from '../../utils/musicPlayer';
 import { normalizeKey } from '../../engine/normalize';
 
-const TOTAL_SLIDES = 8;
 const SLIDE_DURATION_MS = 7800;
 
 // Bright slides use dark HUD bars on top for razor-sharp contrast
@@ -42,6 +42,7 @@ const LIGHT_TOP_SLIDES = new Set([0, 2, 6]);
 
 interface StoryPlayerProps {
   stats: RecapStats;
+  allEvents: PlayEvent[];
   yearsAvailable: number[];
   selectedYear: number | 'all';
   onSelectYear: (year: number | 'all') => void;
@@ -60,6 +61,7 @@ interface StoryPlayerProps {
 
 export function StoryPlayer({
   stats,
+  allEvents,
   yearsAvailable,
   selectedYear,
   onSelectYear,
@@ -75,6 +77,9 @@ export function StoryPlayer({
   onShuffleDemo,
   onOpenExplorer,
 }: StoryPlayerProps) {
+  const hasEraSlide = yearsAvailable.length >= 2 && !stats.isLiveSpotifySnapshot;
+  const totalSlides = hasEraSlide ? 9 : 8;
+  const studioSlideIndex = totalSlides - 1;
   const [slide, setSlide] = useState(0);
   const [direction, setDirection] = useState(1);
   const [paused, setPaused] = useState(false);
@@ -153,7 +158,7 @@ export function StoryPlayer({
       }
 
       // Gently prefetch ONLY the next slide after current slide starts (avoids API rate-limiting!)
-      if (!cancelled && slide + 1 < TOTAL_SLIDES && pool.length > 1) {
+      if (!cancelled && slide + 1 < totalSlides && pool.length > 1) {
         const nextCandidate = pool[(slide + 1) % pool.length];
         const nextKey = `${normalizeKey(nextCandidate.artist)}::${normalizeKey(nextCandidate.track)}`;
         window.setTimeout(() => {
@@ -204,8 +209,8 @@ export function StoryPlayer({
     }
   }, [nowPlaying]);
 
-  const isAutoAdvancing = !paused && !holding && slide < TOTAL_SLIDES - 1;
-  const isStudioSlide = slide === TOTAL_SLIDES - 1;
+  const isAutoAdvancing = !paused && !holding && slide < studioSlideIndex;
+  const isStudioSlide = slide === studioSlideIndex;
   const isLightTop = LIGHT_TOP_SLIDES.has(slide);
 
   // Sync outer ambient WebGL shader halo to each slide's cohesive color world
@@ -218,25 +223,28 @@ export function StoryPlayer({
       ['#050614', '#5eead4', '#4f46e5', '#a78bfa'], // 5. Midnight Cosmos
       ['#120810', '#ff2a6d', '#1ed760', '#181020'], // 6. Split Battle
       ['#0c0a1d', '#d2ff28', '#3b1d8e', '#1a103d'], // 7. Duotone Split
-      EXPORT_THEMES[exportTheme].shaderPalette,      // 8. Poster Studio
+      ...(hasEraSlide
+        ? ([['#0b1128', '#38bdf8', '#3b0764', '#d2ff28']] as [string, string, string, string][])
+        : []),
+      EXPORT_THEMES[exportTheme].shaderPalette,      // Final Poster Studio
     ];
     onPaletteChange(ambientPalettes[slide] ?? stats.seedPalette);
-  }, [slide, stats.seedPalette, exportTheme, onPaletteChange]);
+  }, [slide, stats.seedPalette, exportTheme, hasEraSlide, onPaletteChange]);
 
   const goToSlide = useCallback(
     (next: number) => {
-      const clamped = Math.max(0, Math.min(TOTAL_SLIDES - 1, next));
+      const clamped = Math.max(0, Math.min(totalSlides - 1, next));
       if (clamped === slide) return;
       setDirection(clamped > slide ? 1 : -1);
       setSlide(clamped);
       setProgress(0);
     },
-    [slide]
+    [slide, totalSlides]
   );
 
   const goNext = useCallback(() => {
-    if (slide < TOTAL_SLIDES - 1) goToSlide(slide + 1);
-  }, [slide, goToSlide]);
+    if (slide < totalSlides - 1) goToSlide(slide + 1);
+  }, [slide, totalSlides, goToSlide]);
 
   const goPrev = useCallback(() => {
     if (slide > 0) goToSlide(slide - 1);
@@ -256,7 +264,7 @@ export function StoryPlayer({
         if (next >= 1) {
           queueMicrotask(() => {
             setDirection(1);
-            setSlide((s) => Math.min(TOTAL_SLIDES - 1, s + 1));
+            setSlide((s) => Math.min(totalSlides - 1, s + 1));
           });
           return 0;
         }
@@ -267,7 +275,7 @@ export function StoryPlayer({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isAutoAdvancing, slide]);
+  }, [isAutoAdvancing, slide, totalSlides]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -521,7 +529,7 @@ export function StoryPlayer({
       <button
         type="button"
         onClick={goNext}
-        disabled={slide === TOTAL_SLIDES - 1}
+        disabled={slide === totalSlides - 1}
         aria-label="Next slide"
         className="hidden sm:flex fixed right-6 top-1/2 -translate-y-1/2 z-30 h-13 w-13 items-center justify-center rounded-full bg-black/55 hover:bg-[#FFE600] hover:text-black border border-white/20 text-white backdrop-blur-xl transition disabled:opacity-20 cursor-pointer disabled:cursor-default"
       >
@@ -544,7 +552,7 @@ export function StoryPlayer({
         {/* Inside-Stage Segmented Story Progress Bars (Authentic Story UX!) */}
         <div className="absolute top-0 inset-x-0 z-30 px-3.5 pt-3 pb-2 pointer-events-none">
           <div className="flex gap-1.5 pointer-events-auto">
-            {Array.from({ length: TOTAL_SLIDES }).map((_, idx) => {
+            {Array.from({ length: totalSlides }).map((_, idx) => {
               const fill =
                 idx < slide ? 1 : idx === slide ? (isStudioSlide ? 1 : progress) : 0;
               return (
@@ -655,7 +663,14 @@ export function StoryPlayer({
             {slide === 4 && <SlideChronotype stats={stats} reducedMotion={reducedMotion} />}
             {slide === 5 && <SlideSkipLoyalty stats={stats} reducedMotion={reducedMotion} />}
             {slide === 6 && <SlideDiscovery stats={stats} reducedMotion={reducedMotion} />}
-            {slide === 7 && (
+            {hasEraSlide && slide === 7 && (
+              <SlideEraComparison
+                allEvents={allEvents}
+                yearsAvailable={yearsAvailable}
+                reducedMotion={reducedMotion}
+              />
+            )}
+            {slide === studioSlideIndex && (
               <SlidePosterStudio
                 stats={stats}
                 reducedMotion={reducedMotion}
@@ -741,7 +756,7 @@ export function StoryPlayer({
         </button>
 
         <span className="font-mono-tabular text-[11px] text-white/55 shrink-0">
-          {slide + 1} / {TOTAL_SLIDES}
+          {slide + 1} / {totalSlides}
           {holding ? ' · HOLD' : paused ? ' · PAUSED' : ''}
         </span>
       </div>
