@@ -671,25 +671,50 @@ export function StoryPlayer({
           </div>
         </div>
 
-        {/* Slide Content with Punchy Scale/Wipe Transition */}
-        <AnimatePresence mode="wait" custom={direction}>
-          <motion.div
-            key={`${slide}-${stats.scopeLabel}-${stats.totalMinutes}`}
-            custom={direction}
-            initial={
-              reducedMotion
-                ? { opacity: 0 }
-                : { opacity: 0, x: direction > 0 ? 70 : -70, scale: 0.96 }
-            }
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={
-              reducedMotion
-                ? { opacity: 0 }
-                : { opacity: 0, x: direction > 0 ? -55 : 55, scale: 0.96 }
-            }
-            transition={{ duration: reducedMotion ? 0.14 : 0.34, ease: EDITORIAL_EASE }}
-            className="h-full w-full"
-          >
+        {/* Silky Overlapping Slide Transitions (zero black flash between slides!) */}
+        <div className="relative h-full w-full overflow-hidden">
+          <AnimatePresence initial={false} custom={direction}>
+            <motion.div
+              key={`${slide}-${stats.scopeLabel}-${stats.totalMinutes}`}
+              custom={direction}
+              variants={{
+                enter: (dir: number) =>
+                  reducedMotion
+                    ? { opacity: 0 }
+                    : {
+                        x: dir > 0 ? '100%' : '-100%',
+                        scale: 0.96,
+                        opacity: 0.35,
+                      },
+                center: {
+                  x: '0%',
+                  scale: 1,
+                  opacity: 1,
+                },
+                exit: (dir: number) =>
+                  reducedMotion
+                    ? { opacity: 0 }
+                    : {
+                        x: dir > 0 ? '-32%' : '32%',
+                        scale: 0.92,
+                        opacity: 0,
+                      },
+              }}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={
+                reducedMotion
+                  ? { duration: 0.18, ease: 'easeOut' }
+                  : {
+                      x: { type: 'spring', stiffness: 280, damping: 32, mass: 0.9 },
+                      scale: { duration: 0.45, ease: EDITORIAL_EASE },
+                      opacity: { duration: 0.35, ease: 'easeOut' },
+                    }
+              }
+              style={{ willChange: 'transform, opacity' }}
+              className="absolute inset-0 h-full w-full"
+            >
             {currentSlideType === 'scale' && <SlideScale stats={stats} reducedMotion={reducedMotion} />}
             {currentSlideType === 'artists' && (
               <SlideTopArtists
@@ -731,8 +756,9 @@ export function StoryPlayer({
                 onOpenExplorer={onOpenExplorer}
               />
             )}
-          </motion.div>
-        </AnimatePresence>
+            </motion.div>
+          </AnimatePresence>
+        </div>
 
         {/* Subtle tactile paper/film grain inside poster stage */}
         <div className="slide-grain" aria-hidden="true" />

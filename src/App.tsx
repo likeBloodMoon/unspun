@@ -70,19 +70,25 @@ export default function App() {
   });
   const [optInCoverMap, setOptInCoverMap] = useState<Record<string, string>>({});
 
+  // Full motion is enabled by default; users can toggle Calm mode anytime in the Story Player
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem('unspun_reduced_motion') === 'true';
   });
 
   const workerRef = useRef<Worker | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const handler = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
+  const handleToggleReducedMotion = useCallback(() => {
+    setReducedMotion((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('unspun_reduced_motion', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
   }, []);
 
   // Load saved IndexedDB vault metadata + cached cover art on startup
@@ -529,7 +535,7 @@ export default function App() {
             onExit={handleExit}
             onPaletteChange={setPalette}
             reducedMotion={reducedMotion}
-            onToggleReducedMotion={() => setReducedMotion((r) => !r)}
+            onToggleReducedMotion={handleToggleReducedMotion}
             isDemo={summary.isDemo}
             demoPersonaName={summary.demoPersonaName}
             onShuffleDemo={handleShuffleDemo}
