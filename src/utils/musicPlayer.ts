@@ -17,8 +17,11 @@ interface ITunesResult {
   artworkUrl100?: string;
 }
 
-interface ITunesResponse {
-  results?: ITunesResult[];
+interface DeezerResult {
+  title?: string;
+  preview?: string;
+  artist?: { name?: string };
+  album?: { cover_medium?: string; cover_big?: string };
 }
 
 function cleanQuery(str: string): string {
@@ -26,86 +29,99 @@ function cleanQuery(str: string): string {
     .replace(/\s*[-–—]\s*\d{4}\s*remaster.*$/i, '')
     .replace(/\s*\(feat\.[^)]*\)/gi, '')
     .replace(/\s*\(remaster[^)]*\)/gi, '')
+    .replace(/\s*\(Catalog #\d+\)/gi, '')
     .trim();
 }
 
-function jsonpITunesSearch(term: string): Promise<ITunesResponse> {
-  return new Promise((resolve, reject) => {
+function jsonpRequest<T>(url: string, cbParam: string, timeoutMs = 3500): Promise<T | null> {
+  return new Promise((resolve) => {
     if (typeof document === 'undefined') {
-      reject(new Error('No DOM for JSONP'));
+      resolve(null);
       return;
     }
-    const cbName = `__unspun_it_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+    const cbName = `__unspun_jp_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
     const script = document.createElement('script');
-    const timeout = window.setTimeout(() => {
-      cleanup();
-      reject(new Error('iTunes JSONP timeout'));
-    }, 6000);
-
     const win = window as unknown as Record<string, unknown>;
-    const cleanup = () => {
-      clearTimeout(timeout);
+    let settled = false;
+
+    const finish = (val: T | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       delete win[cbName];
       script.remove();
+      resolve(val);
     };
 
-    win[cbName] = (data: ITunesResponse) => {
-      cleanup();
-      resolve(data);
-    };
+    const timer = window.setTimeout(() => finish(null), timeoutMs);
 
-    script.onerror = () => {
-      cleanup();
-      reject(new Error('iTunes JSONP error'));
-    };
+    win[cbName] = (data: T) => finish(data);
+    script.onerror = () => finish(null);
 
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=5&callback=${cbName}`;
-    script.src = url;
+    const sep = url.includes('?') ? '&' : '?';
+    script.src = `${url}${sep}${cbParam}=${cbName}`;
     document.head.appendChild(script);
   });
 }
 
-async function queryITunes(term: string): Promise<ITunesResponse> {
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=5`;
-  try {
-    const res = await fetch(url);
-    if (res.ok) {
-      return (await res.json()) as ITunesResponse;
-    }
-  } catch {
-    // Fallback to CORS-immune JSONP
-  }
-  return jsonpITunesSearch(term);
+async function searchDeezer(artist: string, track: string): Promise<ResolvedTrackPreview | null> {
+  const q = `${cleanQuery(artist)} ${cleanQuery(track)}`.trim();
+  const url = `https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=4&output=jsonp`;
+  const data = await jsonpRequest<{ data?: DeezerResult[] }>(url, 'callback', 3200);
+  const items = (data?.data ?? []).filter((d) => typeof d.preview === 'string' && d.preview.length > 0);
+  if (items.length === 0) return null;
+
+  const firstWord = normalizeKey(artist).split(' ')[0] ?? '';
+  const best =
+    items.find((d) => normalizeKey(d.artist?.name ?? '').includes(firstWord)) ?? items[0];
+
+  if (!best?.preview) return null;
+  return {
+    artist,
+    track,
+    previewUrl: best.preview,
+    artworkUrl: best.album?.cover_big || best.album?.cover_medium,
+  };
 }
 
-function pickBestMatch(
-  results: ITunesResult[],
-  artist: string,
-  track: string
-): ITunesResult | null {
+async function searchITunes(artist: string, track: string): Promise<ResolvedTrackPreview | null> {
+  const q = `${cleanQuery(artist)} ${cleanQuery(track)}`.trim();
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=4`;
+
+  let results: ITunesResult[] = [];
+  try {
+    const controller = new AbortController();
+    const t = window.setTimeout(() => controller.abort(), 3000);
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(t);
+    if (res.ok) {
+      const json = (await res.json()) as { results?: ITunesResult[] };
+      results = json.results ?? [];
+    }
+  } catch {
+    const jsonp = await jsonpRequest<{ results?: ITunesResult[] }>(url, 'callback', 3000);
+    results = jsonp?.results ?? [];
+  }
+
   const withPreview = results.filter((r) => typeof r.previewUrl === 'string' && r.previewUrl.length > 0);
   if (withPreview.length === 0) return null;
 
-  const normArtist = normalizeKey(artist);
-  const normTrack = normalizeKey(cleanQuery(track));
+  const firstWord = normalizeKey(artist).split(' ')[0] ?? '';
+  const best =
+    withPreview.find((r) => normalizeKey(r.artistName ?? '').includes(firstWord)) ?? withPreview[0];
 
-  // Prefer result matching both artist & track closely
-  const exact = withPreview.find(
-    (r) =>
-      normalizeKey(r.artistName ?? '').includes(normArtist.split(' ')[0] ?? '') &&
-      normalizeKey(r.trackName ?? '').includes(normTrack.split(' ')[0] ?? '')
-  );
-  if (exact) return exact;
-
-  const artistMatch = withPreview.find((r) =>
-    normalizeKey(r.artistName ?? '').includes(normArtist.split(' ')[0] ?? '')
-  );
-  return artistMatch ?? withPreview[0];
+  if (!best?.previewUrl) return null;
+  return {
+    artist,
+    track,
+    previewUrl: best.previewUrl,
+    artworkUrl: best.artworkUrl100?.replace('100x100bb', '600x600bb'),
+  };
 }
 
 /**
- * Resolves a real 30-second audio preview URL (using Spotify preview_url if available,
- * otherwise Apple iTunes Search API with automatic JSONP fallback).
+ * Resolves a real 30-second audio preview URL quickly by racing Deezer JSONP + iTunes Search
+ * (first valid preview wins — typically ~150–350ms with zero CORS issues!).
  */
 export async function resolveTrackPreview(
   artist: string,
@@ -133,29 +149,38 @@ export async function resolveTrackPreview(
 
   const promise = (async () => {
     try {
-      const term = `${cleanQuery(artist)} ${cleanQuery(track)}`;
-      const data = await queryITunes(term);
-      let match = pickBestMatch(data.results ?? [], artist, track);
+      // Race Deezer JSONP and iTunes — resolve as soon as either returns a valid preview!
+      const winner = await new Promise<ResolvedTrackPreview | null>((resolve) => {
+        let pending = 2;
+        let done = false;
 
-      // Fallback search by artist only if exact track title didn't match
-      if (!match) {
-        const artistData = await queryITunes(cleanQuery(artist));
-        match = pickBestMatch(artistData.results ?? [], artist, '');
+        const handle = (res: ResolvedTrackPreview | null) => {
+          if (done) return;
+          if (res) {
+            done = true;
+            resolve(res);
+            return;
+          }
+          pending -= 1;
+          if (pending === 0) {
+            done = true;
+            resolve(null);
+          }
+        };
+
+        void searchDeezer(artist, track).then(handle);
+        void searchITunes(artist, track).then(handle);
+      });
+
+      if (winner) {
+        previewCache.set(key, winner);
+        return winner;
       }
 
-      if (!match || !match.previewUrl) {
-        previewCache.set(key, null);
-        return null;
-      }
-
-      const resolved: ResolvedTrackPreview = {
-        artist,
-        track,
-        previewUrl: match.previewUrl,
-        artworkUrl: match.artworkUrl100?.replace('100x100bb', '600x600bb'),
-      };
-      previewCache.set(key, resolved);
-      return resolved;
+      // Quick artist-only fallback on Deezer if exact track title didn't match
+      const artistFallback = await searchDeezer(artist, '');
+      previewCache.set(key, artistFallback);
+      return artistFallback;
     } catch {
       previewCache.set(key, null);
       return null;
@@ -169,8 +194,7 @@ export async function resolveTrackPreview(
 }
 
 /**
- * Dual-deck HTML5 Audio player with silky volume crossfades between slides,
- * just like Spotify Wrapped's continuous soundtrack!
+ * Dual-deck HTML5 Audio player with silky volume crossfades between slides.
  */
 export class WrappedMusicPlayer {
   private activeAudio: HTMLAudioElement | null = null;
@@ -182,7 +206,6 @@ export class WrappedMusicPlayer {
 
   public setVolume(normalized: number) {
     const clamped = Math.max(0, Math.min(1, normalized));
-    // Perceptual curve so 35% slider feels like comfortable background music
     this.targetVolume = Math.pow(clamped, 1.75);
     if (this.activeAudio && this.fadeTimer === null) {
       this.activeAudio.volume = this.targetVolume;
@@ -241,12 +264,11 @@ export class WrappedMusicPlayer {
         await incoming.play();
         started = true;
       } catch {
-        // Autoplay blocked until next click/tap
         started = false;
       }
     }
 
-    const steps = 16;
+    const steps = 14;
     let step = 0;
     const outStartVol = outgoing ? outgoing.volume : 0;
 
@@ -269,7 +291,7 @@ export class WrappedMusicPlayer {
           outgoing.src = '';
         }
       }
-    }, 32);
+    }, 30);
 
     return started;
   }

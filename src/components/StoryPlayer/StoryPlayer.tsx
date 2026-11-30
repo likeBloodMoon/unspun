@@ -120,29 +120,27 @@ export function StoryPlayer({
     playerRef.current?.setVolume(volume);
   }, [volume]);
 
-  // Prefetch all 8 distinct soundtrack tracks so every slide crossfades cleanly with zero repeats
-  useEffect(() => {
-    const pool = stats.soundtrackPool.length > 0 ? stats.soundtrackPool : stats.topTracks;
-    pool.slice(0, TOTAL_SLIDES).forEach((t) => {
-      const key = `${normalizeKey(t.artist)}::${normalizeKey(t.track)}`;
-      void resolveTrackPreview(t.artist, t.track, stats.previewUrlByKey?.[key]);
-    });
-  }, [stats]);
-
-  // Play a distinct real song from the user's top tracks on every slide (zero repeats!)
+  // Play a distinct real song on every slide (resolving current slide FIRST, then gently prefetching next!)
   useEffect(() => {
     let cancelled = false;
     const pool = stats.soundtrackPool.length > 0 ? stats.soundtrackPool : stats.topTracks;
     if (pool.length === 0) return;
 
-    const target = pool[slide % pool.length] ?? pool[0];
-    const key = `${normalizeKey(target.artist)}::${normalizeKey(target.track)}`;
+    const loadCurrentAndNext = async () => {
+      // Try current slide's assigned track; if no preview exists, try up to 2 fallback tracks
+      let resolved: ResolvedTrackPreview | null = null;
+      for (let attempt = 0; attempt < Math.min(3, pool.length); attempt++) {
+        if (cancelled) return;
+        const candidate = pool[(slide + attempt) % pool.length];
+        const key = `${normalizeKey(candidate.artist)}::${normalizeKey(candidate.track)}`;
+        resolved = await resolveTrackPreview(
+          candidate.artist,
+          candidate.track,
+          stats.previewUrlByKey?.[key]
+        );
+        if (resolved) break;
+      }
 
-    void resolveTrackPreview(
-      target.artist,
-      target.track,
-      stats.previewUrlByKey?.[key]
-    ).then(async (resolved) => {
       if (cancelled || !resolved || !playerRef.current) return;
       setNowPlaying(resolved);
       playerRef.current.setMuted(!soundEnabled);
@@ -153,7 +151,24 @@ export function StoryPlayer({
           setAutoplayBlocked(!ok);
         }
       }
-    });
+
+      // Gently prefetch ONLY the next slide after current slide starts (avoids API rate-limiting!)
+      if (!cancelled && slide + 1 < TOTAL_SLIDES && pool.length > 1) {
+        const nextCandidate = pool[(slide + 1) % pool.length];
+        const nextKey = `${normalizeKey(nextCandidate.artist)}::${normalizeKey(nextCandidate.track)}`;
+        window.setTimeout(() => {
+          if (!cancelled) {
+            void resolveTrackPreview(
+              nextCandidate.artist,
+              nextCandidate.track,
+              stats.previewUrlByKey?.[nextKey]
+            );
+          }
+        }, 700);
+      }
+    };
+
+    void loadCurrentAndNext();
 
     return () => {
       cancelled = true;
